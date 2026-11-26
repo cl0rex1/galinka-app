@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart';
+import 'guide.dart';
+import 'home.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -33,9 +36,8 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   void dispose() {
-    for (final c in [_email, _pass]) {
-      c.dispose();
-    }
+    _email.dispose();
+    _pass.dispose();
     _emailFocus.dispose();
     _passFocus.dispose();
     super.dispose();
@@ -71,7 +73,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final form = _form();
+    final p = context.pal, form = _form(p);
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -83,18 +85,22 @@ class _AuthScreenState extends State<AuthScreen> {
               child: IconButton(
                 tooltip: 'Назад',
                 onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: G.text),
+                icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: p.text),
               ),
             ),
             const SizedBox(height: 8),
             Text(widget.register ? 'Регистрация' : 'Вход',
-                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: G.text)),
+                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text)),
             const SizedBox(height: 32),
             if (!widget.register) ...[
-              _Toggle(qr: _qr, onChanged: (v) {
-                setState(() => _qr = v);
-                v ? FocusScope.of(context).unfocus() : (_second ? _passFocus : _emailFocus).requestFocus();
-              }),
+              Segmented(
+                labels: const ['Почта', 'QR-код'],
+                index: _qr ? 1 : 0,
+                onChanged: (i, _) {
+                  setState(() => _qr = i == 1);
+                  _qr ? FocusScope.of(context).unfocus() : (_second ? _passFocus : _emailFocus).requestFocus();
+                },
+              ),
               const SizedBox(height: 28),
             ],
             Expanded(child: widget.register ? form : _Panes(qr: _qr, mail: form, code: const _QrPane())),
@@ -104,7 +110,7 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  Widget _form() {
+  Widget _form(Palette p) {
     const t = Duration(milliseconds: 500);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       // Заполненная почта сереет, уменьшается и уходит вверх: внимание переходит на пароль.
@@ -163,7 +169,7 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
       ),
       const SizedBox(height: 12),
-      SizedBox(height: 20, child: Text(_error, style: const TextStyle(fontSize: 14, color: G.text))),
+      SizedBox(height: 20, child: Text(_error, style: TextStyle(fontSize: 14, color: p.text))),
       const SizedBox(height: 18),
       // Кнопка сразу под полями: глаза не прыгают через экран, с клавиатурой она тоже видна.
       Pill(_second ? (widget.register ? 'Создать аккаунт' : 'Войти') : 'Далее', primary: true, onTap: _submit),
@@ -192,9 +198,9 @@ class _Field extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const under = UnderlineInputBorder(borderSide: BorderSide(color: G.line));
+    final p = context.pal, under = UnderlineInputBorder(borderSide: BorderSide(color: p.line));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: const TextStyle(fontSize: 13, color: G.text2)),
+      Text(label, style: TextStyle(fontSize: 13, color: p.text2)),
       TextField(
         controller: controller,
         focusNode: focus,
@@ -203,15 +209,16 @@ class _Field extends StatelessWidget {
         keyboardType: keyboard,
         autocorrect: false,
         onSubmitted: (_) => onSubmit(),
-        style: const TextStyle(fontSize: 22, color: G.text),
+        style: TextStyle(fontSize: 22, color: p.text),
+        cursorColor: p.text,
         decoration: InputDecoration(
           isDense: true,
           contentPadding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
           hintText: hint,
-          hintStyle: const TextStyle(color: G.placeholder),
+          hintStyle: TextStyle(color: p.placeholder),
           enabledBorder: under,
           disabledBorder: under,
-          focusedBorder: const UnderlineInputBorder(borderSide: BorderSide(color: G.text)),
+          focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: p.text)),
         ),
       ),
     ]);
@@ -232,53 +239,6 @@ class _Shake extends StatelessWidget {
       duration: const Duration(milliseconds: 400),
       builder: (_, v, child) => Transform.translate(offset: Offset(6 * math.sin(v * math.pi * 4) * (1 - v), 0), child: child),
       child: child,
-    );
-  }
-}
-
-/// «Почта / QR-код»: бегунок едет под подписями, как вкладки в нынешнем приложении.
-class _Toggle extends StatelessWidget {
-  const _Toggle({required this.qr, required this.onChanged});
-
-  final bool qr;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget tab(String label, bool value) => Expanded(
-          child: Semantics(
-            selected: qr == value,
-            button: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => onChanged(value),
-              child: Center(
-                child: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 300),
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: qr == value ? G.bg : G.text2),
-                  child: Text(label),
-                ),
-              ),
-            ),
-          ),
-        );
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: G.line2)),
-      child: Stack(children: [
-        AnimatedAlign(
-          alignment: qr ? Alignment.centerRight : Alignment.centerLeft,
-          duration: const Duration(milliseconds: 500),
-          curve: Motion.screen,
-          child: FractionallySizedBox(
-            widthFactor: .5,
-            heightFactor: 1,
-            child: DecoratedBox(decoration: BoxDecoration(color: G.text, borderRadius: BorderRadius.circular(18))),
-          ),
-        ),
-        Row(children: [tab('Почта', false), tab('QR-код', true)]),
-      ]),
     );
   }
 }
@@ -312,22 +272,27 @@ class _QrPane extends StatelessWidget {
   const _QrPane();
 
   @override
-  Widget build(BuildContext context) => const Column(children: [
-        SizedBox(width: 212, height: 212, child: CustomPaint(painter: _QrPainter())),
-        SizedBox(height: 22),
-        Text('Откройте Galinka там, где вы уже вошли:\nНастройки → Устройства → Сканировать.',
-            textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: G.text2, height: 1.45)),
-      ]);
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Column(children: [
+      SizedBox(width: 212, height: 212, child: CustomPaint(painter: _QrPainter(const Color(0xFF0B0B0C), const Color(0xFFF2F2F2)))),
+      const SizedBox(height: 22),
+      Text('Откройте Galinka там, где вы уже вошли:\nНастройки → Устройства → Сканировать.',
+          textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: p.text2, height: 1.45)),
+    ]);
+  }
 }
 
-/// Узор-заглушка: настоящий код придёт с сервера.
+/// Узор-заглушка: настоящий код придёт с сервера. Всегда тёмный на светлом — так его читают камеры.
 class _QrPainter extends CustomPainter {
-  const _QrPainter();
+  const _QrPainter(this.ink, this.paper);
+
+  final Color ink, paper;
 
   @override
   void paint(Canvas canvas, Size size) {
     const n = 25;
-    final s = size.width / (n + 4), dark = Paint()..color = G.bg, light = Paint()..color = G.text;
+    final s = size.width / (n + 4), dark = Paint()..color = ink, light = Paint()..color = paper;
     canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(22)), light);
     var seed = 7;
     double rnd() => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -349,7 +314,7 @@ class _QrPainter extends CustomPainter {
   bool shouldRepaint(_QrPainter old) => false;
 }
 
-/// Галочка рисуется линией: сначала круг, потом сама галочка.
+/// Галочка рисуется линией: сначала круг, потом сама галочка. Дальше — гайд после регистрации или чаты после входа.
 class DoneScreen extends StatefulWidget {
   const DoneScreen({super.key, required this.register});
 
@@ -363,51 +328,63 @@ class _DoneScreenState extends State<DoneScreen> with SingleTickerProviderStateM
   late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..forward();
 
   @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 2300), () {
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(riseRoute(widget.register ? const GuideScreen() : const HomeScreen()), (_) => false);
+    });
+  }
+
+  @override
   void dispose() {
     _c.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: AnimatedBuilder(
-            animation: _c,
-            builder: (_, _) {
-              final v = _c.value, caption = Motion.screen.transform(((v - .6) / .4).clamp(0.0, 1.0));
-              return Column(mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(width: 180, height: 180, child: CustomPaint(painter: _TickPainter(v))),
-                const SizedBox(height: 28),
-                Opacity(
-                  opacity: caption,
-                  child: Transform.translate(
-                    offset: Offset(0, 8 * (1 - caption)),
-                    child: Column(children: [
-                      Text(widget.register ? 'Аккаунт создан' : 'Вы вошли',
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: G.text)),
-                      const SizedBox(height: 4),
-                      const Text('Открываем чаты', style: TextStyle(color: G.text2)),
-                    ]),
-                  ),
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Scaffold(
+      body: Center(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, _) {
+            final v = _c.value, caption = Motion.screen.transform(((v - .6) / .4).clamp(0.0, 1.0));
+            return Column(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(width: 180, height: 180, child: CustomPaint(painter: _TickPainter(v, p.text))),
+              const SizedBox(height: 28),
+              Opacity(
+                opacity: caption,
+                child: Transform.translate(
+                  offset: Offset(0, 8 * (1 - caption)),
+                  child: Column(children: [
+                    Text(widget.register ? 'Аккаунт создан' : 'Вы вошли', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: p.text)),
+                    const SizedBox(height: 4),
+                    Text(widget.register ? 'Осталось пара мелочей' : 'Открываем чаты', style: TextStyle(color: p.text2)),
+                  ]),
                 ),
-              ]);
-            },
-          ),
+              ),
+            ]);
+          },
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _TickPainter extends CustomPainter {
-  const _TickPainter(this.v);
+  const _TickPainter(this.v, this.color);
 
   final double v;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final k = size.width / 200, ring = Motion.pen((v / .5).clamp(0.0, 1.0)), tick = Motion.pen(((v - .45) / .3).clamp(0.0, 1.0));
     canvas.scale(k);
     final pen = Paint()
-      ..color = G.text
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
@@ -423,5 +400,5 @@ class _TickPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TickPainter old) => old.v != v;
+  bool shouldRepaint(_TickPainter old) => old.v != v || old.color != color;
 }

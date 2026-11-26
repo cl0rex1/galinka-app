@@ -1,17 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-/// Цвета тёмной темы «Монохром» из packages/design_tokens/tokens.json.
-/// ponytail: значения переписаны руками; генерация Dart из токенов — этап C плана.
-abstract final class G {
-  static const bg = Color(0xFF0B0B0C);
-  static const text = Color(0xFFF2F2F2);
-  static const text2 = Color(0xFF8C8C8C);
-  static const line = Color(0xFF2E2E2E);
-  static const line2 = Color(0xFF3C3C3C);
-  static const bubbleIn = Color(0xFF1E1E20);
-  static const placeholder = Color(0xFF4A4A4A);
-}
-
 /// Кривые из motion в токенах.
 abstract final class Motion {
   static const screen = Cubic(.2, .8, .2, 1);

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'auth.dart';
 import 'logo.dart';
+import 'appearance.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -88,8 +89,9 @@ class _Scene extends ChangeNotifier {
 }
 
 class _IntroPainter extends CustomPainter {
-  _IntroPainter(this.s) : super(repaint: s);
+  _IntroPainter(this.s, this.p) : super(repaint: s);
   final _Scene s;
+  final Palette p;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -109,7 +111,7 @@ class _IntroPainter extends CustomPainter {
     if (dive > 0) {
       canvas.restore();
       final veil = ((dive * _diveMs - 700) / 200).clamp(0.0, 1.0);
-      if (veil > 0) canvas.drawRect(Offset.zero & size, Paint()..color = G.bg.withValues(alpha: veil));
+      if (veil > 0) canvas.drawRect(Offset.zero & size, Paint()..color = p.bg.withValues(alpha: veil));
     }
   }
 
@@ -119,7 +121,7 @@ class _IntroPainter extends CustomPainter {
     canvas.saveLayer(Offset.zero & size, Paint());
     for (final b in s.bubbles) {
       final pop = ((t - b.born) / _popMs).clamp(0.0, 1.0);
-      var r = b.rect(box, t), color = b.out ? G.text : G.bubbleIn;
+      var r = b.rect(box, t), color = b.out ? p.text : p.bubbleIn;
       var alpha = Curves.easeOut.transform(pop), scale = .9 + .1 * Motion.pop.transform(pop), dy = 10 * (1 - Curves.easeOut.transform(pop));
       var big = 20.0, small = 5.0;
       if (b.typing) {
@@ -130,7 +132,7 @@ class _IntroPainter extends CustomPainter {
         // Пузырь сжимается в круг толщиной с линию и становится её частью.
         final u = ((t - draw - (b.flyAt - _flyMs)) / _flyMs).clamp(0.0, 1.0), e = Motion.fly.transform(u);
         r = Rect.lerp(b.start, Rect.fromCenter(center: b.target, width: sw, height: sw), e)!;
-        color = Color.lerp(color, G.text, e)!;
+        color = Color.lerp(color, p.text, e)!;
         big = ui.lerpDouble(20, sw / 2, e)!;
         small = ui.lerpDouble(5, sw / 2, e)!;
         alpha = u < .82 ? 1 : 1 - (u - .82) / .18;
@@ -179,7 +181,7 @@ class _IntroPainter extends CustomPainter {
     if (bg > 0) {
       final rr = RRect.fromRectAndCorners(r,
           topLeft: const Radius.circular(20), topRight: const Radius.circular(20), bottomRight: const Radius.circular(20), bottomLeft: const Radius.circular(5));
-      canvas.drawRRect(rr, Paint()..color = G.bubbleIn.withValues(alpha: alpha * bg));
+      canvas.drawRRect(rr, Paint()..color = p.bubbleIn.withValues(alpha: alpha * bg));
     }
     final target = logo.topLeft + Logo.dot * k;
     for (var i = 0; i < 3; i++) {
@@ -188,24 +190,24 @@ class _IntroPainter extends CustomPainter {
       final at = Offset(r.left + 16 + 3.5 + i * 12, r.center.dy - 4 * hop * (1 - fly));
       final c = Offset.lerp(at, target, fly)!;
       final radius = ui.lerpDouble(3.5, Logo.dotRadius * k, fly)!;
-      final color = Color.lerp(G.text2.withValues(alpha: .5 + .5 * hop), G.text, fly)!;
+      final color = Color.lerp(p.text2.withValues(alpha: .5 + .5 * hop), p.text, fly)!;
       canvas.drawCircle(c, radius, Paint()..color = color.withValues(alpha: color.a * alpha));
     }
     canvas.restore();
   }
 
   void _logo(Canvas canvas, Rect logo, double t) {
-    if (s.still) return Logo.paint(canvas, logo, G.text);
+    if (s.still) return Logo.paint(canvas, logo, p.text);
     final d = s.drawAt;
     if (d == null) return;
-    final p = Motion.pen(((t - d - _leadMs) / _drawMs).clamp(0.0, 1.0));
+    final pen = Motion.pen(((t - d - _leadMs) / _drawMs).clamp(0.0, 1.0));
     final dotT = (t - d - _leadMs - _drawMs) / _dotMs;
     final dot = dotT <= 0 ? 0.0 : Curves.easeOutBack.transform(dotT.clamp(0.0, 1.0));
-    if (p > 0 || dot > 0) Logo.paint(canvas, logo, G.text, drawn: p, dotScale: dot);
+    if (pen > 0 || dot > 0) Logo.paint(canvas, logo, p.text, drawn: pen, dotScale: dot);
   }
 
   @override
-  bool shouldRepaint(_IntroPainter old) => false;
+  bool shouldRepaint(_IntroPainter old) => old.p != p;
 }
 
 /// Первый запуск: переписка, пока грузится приложение, из неё рисуется логотип, снизу кнопки.
@@ -328,7 +330,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
         _size = c.biggest;
         return Stack(children: [
           Positioned.fill(
-            child: Semantics(label: 'Galinka', image: true, child: CustomPaint(painter: _IntroPainter(_scene))),
+            child: Semantics(label: 'Galinka', image: true, child: CustomPaint(painter: _IntroPainter(_scene, context.pal))),
           ),
           Positioned(
             top: pad.top + 6,

@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart';
 import 'theme.dart';
 
 /// Кнопка-капсула. Material берётся только ради фокуса с клавиатуры и семантики, вид наш.
@@ -14,12 +15,13 @@ class Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final style = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size.fromHeight(54)),
       shape: const WidgetStatePropertyAll(StadiumBorder()),
-      backgroundColor: WidgetStatePropertyAll(primary ? G.text : Colors.transparent),
-      foregroundColor: WidgetStatePropertyAll(primary ? G.bg : G.text),
-      side: WidgetStatePropertyAll(primary ? BorderSide.none : const BorderSide(color: G.line2)),
+      backgroundColor: WidgetStatePropertyAll(primary ? p.acc : Colors.transparent),
+      foregroundColor: WidgetStatePropertyAll(primary ? p.onAcc : p.text),
+      side: WidgetStatePropertyAll(primary ? BorderSide.none : BorderSide(color: p.line2)),
       overlayColor: const WidgetStatePropertyAll(Color(0x14808080)),
       textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
       splashFactory: NoSplash.splashFactory,
@@ -37,7 +39,7 @@ class QuietButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton(
-        style: TextButton.styleFrom(foregroundColor: G.text2, textStyle: const TextStyle(fontSize: 15), splashFactory: NoSplash.splashFactory),
+        style: TextButton.styleFrom(foregroundColor: context.pal.text2, textStyle: const TextStyle(fontSize: 15), splashFactory: NoSplash.splashFactory),
         onPressed: onTap,
         child: Text(label),
       );
@@ -77,3 +79,56 @@ Route<T> riseRoute<T>(Widget page) => PageRouteBuilder<T>(
         );
       },
     );
+
+/// Переключатель с бегунком, который едет под подписями. Отдаёт и точку нажатия — от неё раскрывается тема.
+class Segmented extends StatelessWidget {
+  const Segmented({super.key, required this.labels, required this.index, required this.onChanged});
+
+  final List<String> labels;
+  final int index;
+  final void Function(int index, Offset tap) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: p.line2)),
+      child: LayoutBuilder(builder: (context, box) {
+        final w = box.maxWidth / labels.length;
+        return Stack(children: [
+          AnimatedPositioned(
+            left: w * index,
+            top: 0,
+            bottom: 0,
+            width: w,
+            duration: const Duration(milliseconds: 500),
+            curve: Motion.screen,
+            child: DecoratedBox(decoration: BoxDecoration(color: p.text, borderRadius: BorderRadius.circular(18))),
+          ),
+          Row(children: [
+            for (var i = 0; i < labels.length; i++)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: i == index,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (d) => onChanged(i, d.globalPosition),
+                    child: Center(
+                      child: AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 300),
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: i == index ? p.bg : p.text2),
+                        child: Text(labels[i]),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+        ]);
+      }),
+    );
+  }
+}

@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'appearance.dart';
 import 'intro.dart';
-import 'theme.dart';
 
 /// `--dart-define=FORCE_INTRO=true` показывает вступление каждый раз — для проверки.
 const _forceIntro = bool.fromEnvironment('FORCE_INTRO');
@@ -11,9 +11,10 @@ const _introSeenKey = 'intro_seen';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = SharedPreferencesAsync();
-  final seen = !_forceIntro && (await prefs.getBool(_introSeenKey) ?? false);
+  final (seen, appearance) = await (prefs.getBool(_introSeenKey), Appearance.load()).wait;
   runApp(GalinkaApp(
-    firstLaunch: !seen,
+    appearance: appearance,
+    firstLaunch: _forceIntro || !(seen ?? false),
     ready: _load(),
     onIntroSeen: () => prefs.setBool(_introSeenKey, true),
   ));
@@ -24,27 +25,41 @@ Future<void> main() async {
 Future<void> _load() async {}
 
 class GalinkaApp extends StatelessWidget {
-  const GalinkaApp({super.key, required this.firstLaunch, required this.ready, required this.onIntroSeen});
+  const GalinkaApp({super.key, required this.appearance, required this.firstLaunch, required this.ready, required this.onIntroSeen});
 
+  final Appearance appearance;
   final bool firstLaunch;
   final Future<void> ready;
   final VoidCallback onIntroSeen;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Galinka',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: G.bg,
-        canvasColor: G.bg,
-        colorScheme: const ColorScheme.dark(surface: G.bg, primary: G.text, onPrimary: G.bg, error: G.text),
-        splashFactory: NoSplash.splashFactory,
-        highlightColor: Colors.transparent,
-        textSelectionTheme: const TextSelectionThemeData(cursorColor: G.text, selectionColor: Color(0x55F2F2F2)),
+    return AppearanceHost(
+      appearance: appearance,
+      builder: (context, p) => MaterialApp(
+        title: 'Galinka',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          brightness: p.brightness,
+          scaffoldBackgroundColor: p.bg,
+          canvasColor: p.bg,
+          colorScheme: ColorScheme(
+            brightness: p.brightness,
+            primary: p.acc,
+            onPrimary: p.onAcc,
+            secondary: p.text,
+            onSecondary: p.bg,
+            surface: p.bg,
+            onSurface: p.text,
+            error: p.text,
+            onError: p.bg,
+          ),
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: Colors.transparent,
+          textSelectionTheme: TextSelectionThemeData(cursorColor: p.text, selectionColor: p.acc.withValues(alpha: .35), selectionHandleColor: p.acc),
+        ),
+        home: IntroScreen(firstLaunch: firstLaunch, ready: ready, onSeen: onIntroSeen),
       ),
-      home: IntroScreen(firstLaunch: firstLaunch, ready: ready, onSeen: onIntroSeen),
     );
   }
 }
