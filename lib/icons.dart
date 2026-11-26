@@ -1,0 +1,134 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Линейные иконки Galinka 24 × 24, штрих 1.8 — те же, что в docs/design/mockups/two-screens.html.
+/// Пути записаны как в SVG, чтобы новые иконки переносить из макетов без перерисовки.
+abstract final class Ic {
+  static String _circle(double x, double y, double r) => 'M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0Z';
+
+  static final search = '${_circle(11, 11, 6.5)}M20 20l-4.2-4.2'; // после Z относительный m считался бы от начала круга
+  static const pen = 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Zm9.5-13.5 4 4';
+  static const pin = 'M9 4h6l-1 6 4 3v2H6v-2l4-3-1-6ZM12 15v5';
+  static const bookmark = 'M6.5 4h11v16L12 16l-5.5 4V4Z';
+  static const mute = 'M15 8.5V5l-5 4H6v6h4l5 4v-4.5M19 9l-4 6m0-6 4 6';
+  static final at = '${_circle(12, 12, 4)}M16 8v5a2.5 2.5 0 0 0 5 0v-1a9 9 0 1 0-3.5 7.1';
+  static const read = 'm2 13 4 4 8-9m-3 8 1 1 8-9';
+  static const sent = 'm5 13 4 4 10-11';
+  static const chats = 'M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4A8 8 0 1 1 20 12Z';
+  static final user = '${_circle(12, 8, 4)}M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5';
+  static final gear = '${_circle(12, 12, 3)}M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7';
+  static const back = 'm15 5-7 7 7 7';
+  static final more = '${_circle(5, 12, .8)}${_circle(12, 12, .8)}${_circle(19, 12, .8)}';
+  static const close = 'M6 6l12 12M18 6 6 18';
+  static const clip = 'm20 11.5-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8';
+  static final smile = '${_circle(12, 12, 8.5)}M8.5 14a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01';
+  static const mic = 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21';
+  static const send = 'M12 19V5M6 11l6-6 6 6';
+  static const palette = 'M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.9 1.4-1.9-.5-1.3.3-2.6 1.7-2.6H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5ZM7.5 11.5h.01M10 7.5h.01M15 8h.01';
+}
+
+class Icon24 extends StatelessWidget {
+  const Icon24(this.path, {super.key, this.size = 24, this.color, this.stroke = 1.8});
+
+  final String path;
+  final double size, stroke;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: size,
+        child: CustomPaint(painter: _IconPainter(svgPath(path), color ?? DefaultTextStyle.of(context).style.color!, stroke)),
+      );
+}
+
+class _IconPainter extends CustomPainter {
+  _IconPainter(this.path, this.color, this.stroke);
+
+  final Path path;
+  final Color color;
+  final double stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round);
+  }
+
+  @override
+  bool shouldRepaint(_IconPainter old) => old.color != color || old.path != path || old.stroke != stroke;
+}
+
+final _cache = <String, Path>{};
+
+/// Путь SVG → Path: M L H V C S Q A Z, абсолютные и относительные.
+Path svgPath(String d) => _cache.putIfAbsent(d, () {
+      final tokens = RegExp(r'[MmLlHhVvCcSsQqAaZz]|-?(?:\d+\.?\d*|\.\d+)').allMatches(d).map((m) => m.group(0)!).toList();
+      final p = Path();
+      var i = 0, cmd = 'M';
+      var x = 0.0, y = 0.0, sx = 0.0, sy = 0.0, cx2 = 0.0, cy2 = 0.0;
+      bool isCmd(String t) => RegExp(r'^[A-Za-z]$').hasMatch(t);
+      double n() => double.parse(tokens[i++]);
+      while (i < tokens.length) {
+        if (isCmd(tokens[i])) cmd = tokens[i++];
+        final rel = cmd == cmd.toLowerCase();
+        final ox = rel ? x : 0.0, oy = rel ? y : 0.0;
+        switch (cmd.toUpperCase()) {
+          case 'M':
+            x = ox + n();
+            y = oy + n();
+            p.moveTo(x, y);
+            sx = x;
+            sy = y;
+            cmd = rel ? 'l' : 'L'; // дальнейшие пары — это линии
+          case 'L':
+            x = ox + n();
+            y = oy + n();
+            p.lineTo(x, y);
+          case 'H':
+            x = ox + n();
+            p.lineTo(x, y);
+          case 'V':
+            y = oy + n();
+            p.lineTo(x, y);
+          case 'C':
+            final x1 = ox + n(), y1 = oy + n();
+            cx2 = ox + n();
+            cy2 = oy + n();
+            x = ox + n();
+            y = oy + n();
+            p.cubicTo(x1, y1, cx2, cy2, x, y);
+          case 'S':
+            final x1 = 2 * x - cx2, y1 = 2 * y - cy2;
+            cx2 = ox + n();
+            cy2 = oy + n();
+            x = ox + n();
+            y = oy + n();
+            p.cubicTo(x1, y1, cx2, cy2, x, y);
+          case 'Q':
+            final x1 = ox + n(), y1 = oy + n();
+            x = ox + n();
+            y = oy + n();
+            p.quadraticBezierTo(x1, y1, x, y);
+          case 'A':
+            final rx = n(), ry = n(), rot = n(), large = n() != 0, sweep = n() != 0;
+            x = ox + n();
+            y = oy + n();
+            p.arcToPoint(Offset(x, y), radius: Radius.elliptical(rx, ry), rotation: rot, largeArc: large, clockwise: sweep);
+          case 'Z':
+            p.close();
+            x = sx;
+            y = sy;
+        }
+        if (!'CcSs'.contains(cmd)) {
+          cx2 = x;
+          cy2 = y;
+        }
+      }
+      return p;
+    });

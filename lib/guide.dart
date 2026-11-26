@@ -60,7 +60,7 @@ class _GuideScreenState extends State<GuideScreen> {
                 onPageChanged: (i) => setState(() => _i = i),
                 children: [
                   _IconSlide(GuideIcons.chats, 'Чаты и группы', 'Переписки, фото, голосовые и файлы с теми, кто вам дорог.', active: _i == 0),
-                  const _Customize(),
+                  const AppearancePicker(title: 'Сделайте своей', subtitle: 'Тему и цвет можно сменить потом в настройках.'),
                   _IconSlide(GuideIcons.desktop, 'Galinka на компьютере', 'Откройте сайт или приложение и отсканируйте QR-код телефоном.', active: _i == 2),
                   _IconSlide(GuideIcons.search, 'Поиск', 'Находите чаты и старые сообщения по одному слову.', active: _i == 3),
                 ],
@@ -101,17 +101,25 @@ class _IconSlide extends StatelessWidget {
   }
 }
 
-class _Customize extends StatelessWidget {
-  const _Customize();
+/// Тема и цвет с живым превью переписки: шаг гайда и раздел «Оформление» в настройках.
+class AppearancePicker extends StatelessWidget {
+  const AppearancePicker({super.key, this.title, this.subtitle, this.center = true});
+
+  final String? title, subtitle;
+  final bool center;
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal, a = context.appearance, platform = MediaQuery.platformBrightnessOf(context);
-    return Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Сделайте своей', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text)),
-      const SizedBox(height: 10),
-      Text('Тему и цвет можно сменить потом в настройках.', style: TextStyle(fontSize: 17, color: p.text2, height: 1.4)),
-      const SizedBox(height: 22),
+    return Column(mainAxisAlignment: center ? MainAxisAlignment.center : MainAxisAlignment.start, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (title != null) ...[
+        Text(title!, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text)),
+        const SizedBox(height: 10),
+      ],
+      if (subtitle != null) ...[
+        Text(subtitle!, style: TextStyle(fontSize: 17, color: p.text2, height: 1.4)),
+        const SizedBox(height: 22),
+      ],
       const _Preview(),
       const SizedBox(height: 20),
       Segmented(

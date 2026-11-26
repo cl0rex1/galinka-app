@@ -1,0 +1,307 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'appearance.dart';
+import 'home.dart';
+import 'icons.dart';
+import 'theme.dart';
+
+class Msg {
+  const Msg(this.text, this.time, {this.author, this.read = false});
+
+  final String text, time;
+
+  /// null — своё сообщение.
+  final String? author;
+  final bool read;
+  bool get out => author == null;
+}
+
+// ponytail: демонстрационная переписка, пока клиент не подключён к серверу.
+const _group = [
+  Msg('@кирилл, захвати гитару!', '20:12', author: 'Маша'),
+  Msg('Закат с балкона, пока ждём', '20:14', author: 'Маша'),
+  Msg('Уже в чехле, выезжаю через десять минут', '20:19', read: true),
+  Msg('Шашлык с меня', '20:30', author: 'Денис'),
+  Msg('Калину соберём заодно', '20:31', author: 'Денис'),
+  Msg('Беру угли', '20:33', read: true),
+];
+const _private = [
+  Msg('Привет! Как ты?', '18:02', author: 'они'),
+  Msg('Привет, всё хорошо', '18:05', read: true),
+  Msg('Увидимся в субботу?', '18:07', author: 'они'),
+];
+
+class ConversationScreen extends StatefulWidget {
+  const ConversationScreen({super.key, required this.chat});
+
+  final ChatPreview chat;
+
+  @override
+  State<ConversationScreen> createState() => _ConversationScreenState();
+}
+
+class _ConversationScreenState extends State<ConversationScreen> {
+  late final _msgs = [...(widget.chat.group ? _group : widget.chat.saved ? const [Msg('Купить зерновой кофе', '19:10')] : _private)];
+  final _list = GlobalKey<AnimatedListState>();
+  final _input = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _input.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
+    final now = TimeOfDay.now();
+    _msgs.add(Msg(text, '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}'));
+    _list.currentState!.insertItem(0, duration: const Duration(milliseconds: 380));
+    _input.clear(); // поле очищается сразу: очередь не ждёт сети
+    _focus.requestFocus();
+    setState(() {});
+  }
+
+  Msg? _at(int fromNewest) => fromNewest >= 0 && fromNewest < _msgs.length ? _msgs[_msgs.length - 1 - fromNewest] : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, c = widget.chat;
+    final status = c.status != null && c.status!.contains('печатает')
+        ? Text(c.status!, style: TextStyle(fontSize: 13, color: p.text2, fontStyle: FontStyle.italic))
+        : Text(c.group ? '14 участников' : c.online ? 'в сети' : 'был недавно',
+            style: TextStyle(fontSize: 13, color: !c.group && c.online ? p.acc : p.text2));
+    return Scaffold(
+      body: SafeArea(
+        child: Column(children: [
+          // Шапка
+          Container(
+            height: 60,
+            padding: const EdgeInsets.only(left: 4, right: 4),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line, width: .5))),
+            child: Row(children: [
+              IconButton(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
+              Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
+                  if (!c.saved) status,
+                ]),
+              ),
+              IconButton(tooltip: 'Поиск', onPressed: () {}, icon: Icon24(Ic.search, color: p.text2)),
+              IconButton(tooltip: 'Ещё', onPressed: () {}, icon: Icon24(Ic.more, color: p.text2)),
+            ]),
+          ),
+          if (c.group)
+            Container(
+              height: 44,
+              padding: const EdgeInsets.only(left: 16, right: 4),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line, width: .5))),
+              child: Row(children: [
+                Container(width: 2, height: 28, decoration: BoxDecoration(color: p.acc, borderRadius: BorderRadius.circular(1))),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text.rich(
+                    const TextSpan(children: [TextSpan(text: 'Закреплено: ', style: TextStyle(fontWeight: FontWeight.w600)), TextSpan(text: 'сбор в 20:00 на Лесной, 14')]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: p.text2),
+                  ),
+                ),
+                IconButton(tooltip: 'Открепить', onPressed: () {}, icon: Icon24(Ic.close, size: 20, color: p.text2)),
+              ]),
+            ),
+          // Лента: новые сообщения снизу
+          Expanded(
+            child: AnimatedList(
+              key: _list,
+              reverse: true,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              initialItemCount: _msgs.length,
+              itemBuilder: (context, i, animation) {
+                final m = _at(i)!, newer = _at(i - 1), older = _at(i + 1);
+                final runEnd = newer == null || newer.author != m.author, runStart = older == null || older.author != m.author;
+                final bubble = _Bubble(m, group: c.group, runStart: runStart, runEnd: runEnd);
+                final item = Column(children: [
+                  if (older == null) const _DatePill('Сегодня'),
+                  Padding(padding: EdgeInsets.only(top: runStart && older != null ? 12 : 3), child: bubble),
+                ]);
+                // Новое сообщение поднимается из поля ввода и раздвигает ленту.
+                final a = CurvedAnimation(parent: animation, curve: Motion.screen);
+                return SizeTransition(
+                  sizeFactor: a,
+                  alignment: Alignment.topCenter,
+                  child: FadeTransition(
+                    opacity: a,
+                    child: SlideTransition(
+                      position: Tween(begin: const Offset(0, .5), end: Offset.zero).animate(a),
+                      child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), alignment: Alignment.bottomRight, child: item),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          // Поле ввода
+          Container(
+            padding: const EdgeInsets.fromLTRB(4, 8, 8, 10),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: p.line, width: .5))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              IconButton(tooltip: 'Вложение', onPressed: () {}, icon: Icon24(Ic.clip, color: p.text2)),
+              Expanded(
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: const EdgeInsets.only(left: 16, right: 4),
+                  decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(22)),
+                  child: Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _send(),
+                        style: TextStyle(fontSize: 15, color: p.text),
+                        cursorColor: p.text,
+                        decoration: InputDecoration.collapsed(hintText: 'Сообщение', hintStyle: TextStyle(color: p.text2)),
+                      ),
+                    ),
+                    IconButton(tooltip: 'Эмодзи', onPressed: () {}, icon: Icon24(Ic.smile, color: p.text2)),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _SendButton(hasText: _input.text.trim().isNotEmpty, onSend: _send),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Микрофон, пока поле пустое; стрелка отправки, когда есть текст. Значок меняется на месте.
+class _SendButton extends StatelessWidget {
+  const _SendButton({required this.hasText, required this.onSend});
+
+  final bool hasText;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Semantics(
+      button: true,
+      label: hasText ? 'Отправить' : 'Записать голосовое',
+      child: GestureDetector(
+        onTap: hasText ? onSend : null,
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: p.acc, shape: BoxShape.circle),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            transitionBuilder: (child, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: child)),
+            child: Icon24(hasText ? Ic.send : Ic.mic, key: ValueKey(hasText), color: p.onAcc, stroke: hasText ? 2.2 : 1.8),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DatePill extends StatelessWidget {
+  const _DatePill(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Container(
+      margin: const EdgeInsets.only(top: 4, bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(12)),
+      child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.text2)),
+    );
+  }
+}
+
+/// Пузырь-«галька»: углы 20, у последнего в серии — «угол голоса» 5 со стороны автора.
+class _Bubble extends StatelessWidget {
+  const _Bubble(this.m, {required this.group, required this.runStart, required this.runEnd});
+
+  final Msg m;
+  final bool group, runStart, runEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, out = m.out;
+    final fg = out ? p.onAcc : p.text, meta = out ? p.onAcc.withValues(alpha: .62) : p.text2;
+    final corner = Radius.circular(runEnd ? 5 : 20);
+    final metaRow = Row(mainAxisSize: MainAxisSize.min, children: [
+      Text(m.time, style: TextStyle(fontSize: 12, color: meta)),
+      if (out) ...[const SizedBox(width: 3), Icon24(m.read ? Ic.read : Ic.sent, size: 16, color: meta, stroke: 2)],
+    ]);
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .74),
+      padding: const EdgeInsets.fromLTRB(12, 7, 12, 6),
+      decoration: BoxDecoration(
+        color: out ? p.acc : p.bubbleIn,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(20),
+          topRight: const Radius.circular(20),
+          bottomLeft: out ? const Radius.circular(20) : corner,
+          bottomRight: out ? corner : const Radius.circular(20),
+        ),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (group && !out && runStart) Text(m.author!, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text)),
+        // Время встаёт в конец последней строки: под него оставлено место в тексте.
+        Stack(children: [
+          Text.rich(
+            TextSpan(children: [..._spans(m.text, p, out), WidgetSpan(child: SizedBox(width: out ? 62 : 42, height: 12))]),
+            style: TextStyle(fontSize: 15, height: 1.35, color: fg),
+          ),
+          Positioned(right: 0, bottom: 0, child: metaRow),
+        ]),
+      ]),
+    );
+    if (out) return Align(alignment: Alignment.centerRight, child: bubble);
+    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      if (group) ...[
+        SizedBox(width: 32, child: runEnd ? Avatar(m.author!.substring(0, 1), size: 32) : null),
+        const SizedBox(width: 8),
+      ],
+      Flexible(child: bubble),
+    ]);
+  }
+
+  /// Упоминания подсвечены цветом акцента.
+  static List<InlineSpan> _spans(String text, Palette p, bool out) {
+    final spans = <InlineSpan>[];
+    text.splitMapJoin(RegExp(r'@[\wа-яё]+', caseSensitive: false),
+        onMatch: (m) {
+          spans.add(TextSpan(
+              text: m[0],
+              style: TextStyle(color: out ? p.onAcc : p.acc, fontWeight: FontWeight.w500, backgroundColor: (out ? p.onAcc : p.acc).withValues(alpha: .14))));
+          return '';
+        },
+        onNonMatch: (s) {
+          spans.add(TextSpan(text: s));
+          return '';
+        });
+    return spans;
+  }
+}
