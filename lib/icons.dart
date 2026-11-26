@@ -22,6 +22,7 @@ abstract final class Ic {
   static const clip = 'm20 11.5-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8';
   static final smile = '${_circle(12, 12, 8.5)}M8.5 14a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01';
   static const mic = 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21';
+  static const reply = 'M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1';
   static const send = 'M12 19V5M6 11l6-6 6 6';
   static const palette = 'M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.9 1.4-1.9-.5-1.3.3-2.6 1.7-2.6H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5ZM7.5 11.5h.01M10 7.5h.01M15 8h.01';
 }

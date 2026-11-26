@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -34,40 +35,48 @@ class _GuideScreenState extends State<GuideScreen> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 34),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              for (var i = 0; i < _count; i++)
-                Expanded(
-                  child: Container(
-                    height: 2,
-                    margin: EdgeInsets.only(right: i < _count - 1 ? 6 : 0),
-                    decoration: BoxDecoration(color: p.line, borderRadius: BorderRadius.circular(1)),
-                    alignment: Alignment.centerLeft,
-                    child: AnimatedFractionallySizedBox(
-                      widthFactor: i <= _i ? 1 : 0,
-                      heightFactor: 1, // иначе полоска без высоты и не видна
-                      duration: const Duration(milliseconds: 450),
-                      curve: Motion.screen,
-                      child: ColoredBox(color: p.acc),
-                    ),
-                  ),
-                ),
-            ]),
-            Align(alignment: Alignment.centerRight, child: QuietButton('Пропустить', onTap: () => _go(_count - 1))),
-            Expanded(
-              child: PageView(
-                controller: _pages,
-                onPageChanged: (i) => setState(() => _i = i),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  _IconSlide(GuideIcons.chats, 'Чаты и группы', 'Переписки, фото, голосовые и файлы с теми, кто вам дорог.', active: _i == 0),
-                  const AppearancePicker(title: 'Сделайте своей', subtitle: 'Тему и цвет можно сменить потом в настройках.'),
-                  _IconSlide(GuideIcons.desktop, 'Galinka на компьютере', 'Откройте сайт или приложение и отсканируйте QR-код телефоном.', active: _i == 2),
-                  _IconSlide(GuideIcons.search, 'Поиск', 'Находите чаты и старые сообщения по одному слову.', active: _i == 3),
+                  for (var i = 0; i < _count; i++)
+                    Expanded(
+                      child: Container(
+                        height: 2,
+                        margin: EdgeInsets.only(right: i < _count - 1 ? 6 : 0),
+                        decoration: BoxDecoration(color: p.line, borderRadius: BorderRadius.circular(1)),
+                        alignment: Alignment.centerLeft,
+                        child: AnimatedFractionallySizedBox(
+                          widthFactor: i <= _i ? 1 : 0,
+                          heightFactor: 1, // иначе полоска без высоты и не видна
+                          duration: const Duration(milliseconds: 450),
+                          curve: Motion.screen,
+                          child: ColoredBox(color: p.acc),
+                        ),
+                      ),
+                    ),
                 ],
               ),
-            ),
-            Pill(_i == _count - 1 ? 'Начать' : 'Далее', primary: true, onTap: _next),
-          ]),
+              Align(
+                alignment: Alignment.centerRight,
+                child: QuietButton('Пропустить', onTap: () => _go(_count - 1)),
+              ),
+              Expanded(
+                child: PageView(
+                  controller: _pages,
+                  onPageChanged: (i) => setState(() => _i = i),
+                  children: [
+                    _IconSlide(GuideIcons.chats, 'Чаты и группы', 'Переписки, фото, голосовые и файлы с теми, кто вам дорог.', active: _i == 0),
+                    const AppearancePicker(title: 'Сделайте своей', subtitle: 'Тему и цвет можно сменить потом в настройках.'),
+                    _IconSlide(GuideIcons.desktop, 'Galinka на компьютере', 'Откройте сайт или приложение и отсканируйте QR-код телефоном.', active: _i == 2),
+                    _IconSlide(GuideIcons.search, 'Поиск', 'Находите чаты и старые сообщения по одному слову.', active: _i == 3),
+                  ],
+                ),
+              ),
+              Pill(_i == _count - 1 ? 'Начать' : 'Далее', primary: true, onTap: _next),
+            ],
+          ),
         ),
       ),
     );
@@ -84,20 +93,27 @@ class _IconSlide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      // Иконка рисуется линией, когда слайд становится текущим.
-      TweenAnimationBuilder<double>(
-        key: ValueKey(active),
-        tween: Tween(begin: active ? 0 : 1, end: 1),
-        duration: const Duration(milliseconds: 1200),
-        curve: Motion.screen,
-        builder: (_, v, _) => SizedBox.square(dimension: 112, child: CustomPaint(painter: LineIcon(icon(), p.text, v))),
-      ),
-      const SizedBox(height: 40),
-      Text(title, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text)),
-      const SizedBox(height: 10),
-      Text(text, style: TextStyle(fontSize: 17, color: p.text2, height: 1.4)),
-    ]);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Иконка рисуется линией, когда слайд становится текущим.
+        TweenAnimationBuilder<double>(
+          key: ValueKey(active),
+          tween: Tween(begin: active ? 0 : 1, end: 1),
+          duration: const Duration(milliseconds: 1200),
+          curve: Motion.screen,
+          builder: (_, v, _) => SizedBox.square(dimension: 112, child: CustomPaint(painter: LineIcon(icon(), p.text, v))),
+        ),
+        const SizedBox(height: 40),
+        Text(
+          title,
+          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text),
+        ),
+        const SizedBox(height: 10),
+        Text(text, style: TextStyle(fontSize: 17, color: p.text2, height: 1.4)),
+      ],
+    );
   }
 }
 
@@ -111,27 +127,34 @@ class AppearancePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal, a = context.appearance, platform = MediaQuery.platformBrightnessOf(context);
-    return Column(mainAxisAlignment: center ? MainAxisAlignment.center : MainAxisAlignment.start, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (title != null) ...[
-        Text(title!, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text)),
-        const SizedBox(height: 10),
+    return Column(
+      mainAxisAlignment: center ? MainAxisAlignment.center : MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (title != null) ...[
+          Text(
+            title!,
+            style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (subtitle != null) ...[Text(subtitle!, style: TextStyle(fontSize: 17, color: p.text2, height: 1.4)), const SizedBox(height: 22)],
+        const _Preview(),
+        const SizedBox(height: 20),
+        Segmented(
+          labels: const ['Тёмная', 'Светлая', 'Как в системе'],
+          index: a.theme.index,
+          onChanged: (i, tap) => a.setTheme(ThemeChoice.values[i], from: tap, platform: platform),
+        ),
+        const SizedBox(height: 18),
+        const _Swatches(),
+        const SizedBox(height: 14),
+        Text(
+          a.accent.name,
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.text),
+        ),
       ],
-      if (subtitle != null) ...[
-        Text(subtitle!, style: TextStyle(fontSize: 17, color: p.text2, height: 1.4)),
-        const SizedBox(height: 22),
-      ],
-      const _Preview(),
-      const SizedBox(height: 20),
-      Segmented(
-        labels: const ['Тёмная', 'Светлая', 'Как в системе'],
-        index: a.theme.index,
-        onChanged: (i, tap) => a.setTheme(ThemeChoice.values[i], from: tap, platform: platform),
-      ),
-      const SizedBox(height: 18),
-      const _Swatches(),
-      const SizedBox(height: 14),
-      Text(a.accent.name, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.text)),
-    ]);
+    );
   }
 }
 
@@ -143,60 +166,87 @@ class _Preview extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     Widget bubble(String text, {bool out = false, bool joined = false}) => Align(
-          alignment: out ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            margin: const EdgeInsets.only(top: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-            decoration: BoxDecoration(
-              color: out ? p.acc : p.bubbleIn,
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(16),
-                topRight: Radius.circular(out && joined ? 5 : 16),
-                bottomLeft: Radius.circular(out ? 16 : 5),
-                bottomRight: Radius.circular(out ? 5 : 16),
-              ),
-            ),
-            child: Text(text, style: TextStyle(fontSize: 14, color: out ? p.onAcc : p.text)),
+      alignment: out ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: out ? p.acc : p.bubbleIn,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(16),
+            topRight: Radius.circular(out && joined ? 5 : 16),
+            bottomLeft: Radius.circular(out ? 16 : 5),
+            bottomRight: Radius.circular(out ? 5 : 16),
           ),
-        );
+        ),
+        child: Text(text, style: TextStyle(fontSize: 14, color: out ? p.onAcc : p.text)),
+      ),
+    );
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(22), border: Border.all(color: p.line)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: p.bubbleIn, shape: BoxShape.circle),
-            child: Text('Д', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text)),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: p.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: p.bubbleIn, shape: BoxShape.circle),
+                child: Text(
+                  'Д',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Денис',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text, height: 1.2),
+                  ),
+                  Text('в сети', style: TextStyle(fontSize: 12, color: p.acc)),
+                ],
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Денис', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text, height: 1.2)),
-            Text('в сети', style: TextStyle(fontSize: 12, color: p.acc)),
-          ]),
-        ]),
-        Padding(padding: const EdgeInsets.only(top: 10), child: Divider(height: 1, thickness: 1, color: p.line)),
-        const SizedBox(height: 8),
-        bubble('Кто в субботу на дачу?'),
-        bubble('Я за!', out: true),
-        bubble('Возьму гитару', out: true, joined: true),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-            child: Container(
-              height: 32,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              alignment: Alignment.centerLeft,
-              decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(16)),
-              child: Text('Сообщение', style: TextStyle(fontSize: 13, color: p.text2)),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Divider(height: 1, thickness: 1, color: p.line),
           ),
-          const SizedBox(width: 8),
-          Container(width: 32, height: 32, decoration: BoxDecoration(color: p.acc, shape: BoxShape.circle)),
-        ]),
-      ]),
+          const SizedBox(height: 8),
+          bubble('Кто в субботу на дачу?'),
+          bubble('Я за!', out: true),
+          bubble('Возьму гитару', out: true, joined: true),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(16)),
+                  child: Text('Сообщение', style: TextStyle(fontSize: 13, color: p.text2)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(color: p.acc, shape: BoxShape.circle),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -207,26 +257,35 @@ class _Swatches extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal, a = context.appearance, current = a.accent.id;
-    return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-      for (final accent in Accent.all)
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (final accent in Accent.all)
+          _Swatch(
+            label: accent.name,
+            selected: current == accent.id,
+            onTap: () => a.setAccent(accent),
+            fill: accent.id == 'mono'
+                ? BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: SweepGradient(colors: [p.text, p.text, p.bg, p.bg], stops: const [0, .5, .5, 1]),
+                    border: Border.all(color: p.line2),
+                  )
+                : BoxDecoration(shape: BoxShape.circle, color: accent.forBrightness(p.brightness)),
+          ),
         _Swatch(
-          label: accent.name,
-          selected: current == accent.id,
-          onTap: () => a.setAccent(accent),
-          fill: accent.id == 'mono'
-              ? BoxDecoration(shape: BoxShape.circle, gradient: SweepGradient(colors: [p.text, p.text, p.bg, p.bg], stops: const [0, .5, .5, 1]), border: Border.all(color: p.line2))
-              : BoxDecoration(shape: BoxShape.circle, color: accent.forBrightness(p.brightness)),
+          label: 'Свой цвет',
+          selected: current == 'custom',
+          onTap: () => _pickCustom(context),
+          fill: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: SweepGradient(
+              colors: [Color(0xFFFF6B6B), Color(0xFFFFC266), Color(0xFF62D9A8), Color(0xFF8CC8FF), Color(0xFFB9A2FF), Color(0xFFFF8FC4), Color(0xFFFF6B6B)],
+            ),
+          ),
         ),
-      _Swatch(
-        label: 'Свой цвет',
-        selected: current == 'custom',
-        onTap: () => _pickCustom(context),
-        fill: const BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: SweepGradient(colors: [Color(0xFFFF6B6B), Color(0xFFFFC266), Color(0xFF62D9A8), Color(0xFF8CC8FF), Color(0xFFB9A2FF), Color(0xFFFF8FC4), Color(0xFFFF6B6B)]),
-        ),
-      ),
-    ]);
+      ],
+    );
   }
 }
 
@@ -245,22 +304,33 @@ class _Swatch extends StatelessWidget {
       button: true,
       selected: selected,
       label: label,
-      child: GestureDetector(
+      child: InkWell(
         onTap: onTap,
+        customBorder: const CircleBorder(),
+        focusColor: p.acc.withValues(alpha: .35),
+        hoverColor: Colors.transparent,
         child: AnimatedScale(
           scale: selected ? 1.08 : 1,
           duration: const Duration(milliseconds: 350),
           curve: Motion.pop,
           child: SizedBox.square(
             dimension: 48,
-            child: Stack(alignment: Alignment.center, children: [
-              AnimatedOpacity(
-                opacity: selected ? 1 : 0,
-                duration: const Duration(milliseconds: 250),
-                child: Container(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.text, width: 1.5))),
-              ),
-              SizedBox.square(dimension: 38, child: DecoratedBox(decoration: fill)),
-            ]),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                AnimatedOpacity(
+                  opacity: selected ? 1 : 0,
+                  duration: const Duration(milliseconds: 250),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: p.text, width: 1.5),
+                    ),
+                  ),
+                ),
+                SizedBox.square(dimension: 38, child: DecoratedBox(decoration: fill)),
+              ],
+            ),
           ),
         ),
       ),
@@ -277,49 +347,102 @@ Future<void> _pickCustom(BuildContext context) async {
     context: context,
     backgroundColor: p.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (context) => StatefulBuilder(builder: (context, set) {
-      final c = colorOf(hue);
-      void at(Offset local, double width) => set(() => hue = (local.dx / width).clamp(0.0, 1.0) * 360);
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Container(width: 40, height: 40, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-              const SizedBox(width: 14),
-              Text('Свой цвет', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text)),
-            ]),
-            const SizedBox(height: 22),
-            LayoutBuilder(builder: (context, box) {
-              return GestureDetector(
-                onTapDown: (d) => at(d.localPosition, box.maxWidth),
-                onHorizontalDragUpdate: (d) => at(d.localPosition, box.maxWidth),
-                child: SizedBox(
-                  height: 36,
-                  child: Stack(children: [
-                    Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(18),
-                          gradient: LinearGradient(colors: [for (var h = 0; h <= 360; h += 30) colorOf(h.toDouble())]),
-                        ),
-                      ),
+    builder: (context) => StatefulBuilder(
+      builder: (context, set) {
+        final c = colorOf(hue);
+        void at(Offset local, double width) => set(() => hue = (local.dx / width).clamp(0.0, 1.0) * 360);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(color: c, shape: BoxShape.circle),
                     ),
-                    Positioned(
-                      left: (hue / 360 * box.maxWidth - 16).clamp(0, box.maxWidth - 32),
-                      top: 2,
-                      child: Container(width: 32, height: 32, decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3))),
+                    const SizedBox(width: 14),
+                    Text(
+                      'Свой цвет',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text),
                     ),
-                  ]),
+                  ],
                 ),
-              );
-            }),
-            const SizedBox(height: 24),
-            Pill('Готово', primary: true, onTap: () => Navigator.of(context).pop(c)),
-          ]),
-        ),
-      );
-    }),
+                const SizedBox(height: 22),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    // С клавиатуры: стрелки двигают оттенок на 10°.
+                    return Focus(
+                      autofocus: true,
+                      onKeyEvent: (_, e) {
+                        final step = e is KeyUpEvent
+                            ? 0
+                            : e.logicalKey == LogicalKeyboardKey.arrowRight
+                            ? 10
+                            : e.logicalKey == LogicalKeyboardKey.arrowLeft
+                            ? -10
+                            : 0;
+                        if (step == 0) return KeyEventResult.ignored;
+                        set(() => hue = (hue + step).clamp(0, 360));
+                        return KeyEventResult.handled;
+                      },
+                      child: Builder(
+                        builder: (context) {
+                          final focused = Focus.of(context).hasFocus;
+                          return Semantics(
+                            slider: true,
+                            label: 'Оттенок',
+                            value: '${hue.round()}°',
+                            child: GestureDetector(
+                              onTapDown: (d) => at(d.localPosition, box.maxWidth),
+                              onHorizontalDragUpdate: (d) => at(d.localPosition, box.maxWidth),
+                              child: SizedBox(
+                                height: 36,
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(18),
+                                          gradient: LinearGradient(colors: [for (var h = 0; h <= 360; h += 30) colorOf(h.toDouble())]),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: (hue / 360 * box.maxWidth - 16).clamp(0, box.maxWidth - 32),
+                                      top: 2,
+                                      child: Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: BoxDecoration(
+                                          color: c,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: focused ? p.text : Colors.white, width: focused ? 4 : 3),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 24),
+                Pill('Готово', primary: true, onTap: () => Navigator.of(context).pop(c)),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
   );
   if (picked != null) await a.setAccent(Accent.custom(picked));
 }

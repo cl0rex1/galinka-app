@@ -107,26 +107,41 @@ class Segmented extends StatelessWidget {
             curve: Motion.screen,
             child: DecoratedBox(decoration: BoxDecoration(color: p.text, borderRadius: BorderRadius.circular(18))),
           ),
-          Row(children: [
-            for (var i = 0; i < labels.length; i++)
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: i == index,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (d) => onChanged(i, d.globalPosition),
-                    child: Center(
-                      child: AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 300),
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: i == index ? p.bg : p.text2),
-                        child: Text(labels[i]),
-                      ),
-                    ),
+          // Прозрачный Material — чтобы рамка фокуса с клавиатуры рисовалась поверх бегунка.
+          Material(
+            type: MaterialType.transparency,
+            child: Row(children: [
+              for (var i = 0; i < labels.length; i++)
+                Expanded(
+                  child: Semantics(
+                    selected: i == index,
+                    child: Builder(builder: (context) {
+                      Offset? tap;
+                      // С клавиатуры точки нажатия нет — тема раскрывается из середины сегмента.
+                      Offset center() {
+                        final box = context.findRenderObject()! as RenderBox;
+                        return box.localToGlobal(box.size.center(Offset.zero));
+                      }
+
+                      return InkWell(
+                        customBorder: const StadiumBorder(),
+                        focusColor: p.acc.withValues(alpha: .35),
+                        hoverColor: Colors.transparent,
+                        onTapUp: (d) => tap = d.globalPosition,
+                        onTap: () => onChanged(i, tap ?? center()),
+                        child: Center(
+                          child: AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 300),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: i == index ? p.bg : p.text2),
+                            child: Text(labels[i]),
+                          ),
+                        ),
+                      );
+                    }),
                   ),
                 ),
-              ),
-          ]),
+            ]),
+          ),
         ]);
       }),
     );
