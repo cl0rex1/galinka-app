@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,8 +11,34 @@ import 'intro.dart';
 const _forceIntro = bool.fromEnvironment('FORCE_INTRO');
 const _introSeenKey = 'intro_seen';
 
+/// `--dart-define=FRAME_STATS=true`: собрать время кадров за первые 12 секунд, вывести сводку и закрыться.
+const _frameStats = bool.fromEnvironment('FRAME_STATS');
+
+void _measureFrames() {
+  final build = <int>[], raster = <int>[];
+  SchedulerBinding.instance.addTimingsCallback((timings) {
+    for (final t in timings) {
+      build.add(t.buildDuration.inMicroseconds);
+      raster.add(t.rasterDuration.inMicroseconds);
+    }
+  });
+  Future.delayed(const Duration(seconds: 12), () {
+    String sum(List<int> v) {
+      final s = [...v]..sort();
+      int q(double f) => s[((s.length - 1) * f).round()];
+      return 'p50 ${q(.5)} мкс, p90 ${q(.9)}, p99 ${q(.99)}, макс ${s.last}';
+    }
+    final slow = [for (var i = 0; i < build.length; i++) if (build[i] + raster[i] > 16667) i].length;
+    stdout.writeln('КАДРЫ: ${build.length}, дольше 16.7 мс: $slow');
+    stdout.writeln('build: ${sum(build)}');
+    stdout.writeln('raster: ${sum(raster)}');
+    exit(0);
+  });
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (_frameStats) _measureFrames();
   final prefs = SharedPreferencesAsync();
   final (seen, appearance) = await (prefs.getBool(_introSeenKey), Appearance.load()).wait;
   runApp(GalinkaApp(
@@ -40,6 +69,7 @@ class GalinkaApp extends StatelessWidget {
         title: 'Galinka',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
+          fontFamily: 'Golos Text',
           brightness: p.brightness,
           scaffoldBackgroundColor: p.bg,
           canvasColor: p.bg,
