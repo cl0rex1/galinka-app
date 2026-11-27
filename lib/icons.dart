@@ -27,6 +27,7 @@ abstract final class Ic {
   static const backspace = 'M9 5h11v14H9l-6-7ZM12 9.5l5 5m0-5-5 5';
   static const keyboard = 'M3 6.5h18v11H3ZM7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M8 14h8';
   static const file ='M7 3.5h7l4 4v13H7ZM14 3.5v4h4M9.5 12.5h6M9.5 16h4';
+  static final image = 'M4 5h16v14H4ZM4 16l4.5-4.5 4 4 2.5-2.5 5 5${_circle(15, 9, 1.5)}';
   static const play = 'M8.5 6.2v11.6a.7.7 0 0 0 1.1.6l8.6-5.8a.7.7 0 0 0 0-1.2L9.6 5.6a.7.7 0 0 0-1.1.6Z';
   static const pause = 'M9 6.5v11M15 6.5v11';
   static const lock = 'M6.5 11h11v8.5h-11ZM8.5 11V8a3.5 3.5 0 0 1 7 0v3';

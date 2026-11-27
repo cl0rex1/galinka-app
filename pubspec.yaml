@@ -7,9 +7,13 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  audioplayers: ^6.8.1
+  file_picker: ^13.4.1
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  path_provider: ^2.1.6
+  record: ^7.2.0
   shared_preferences: 2.5.5
 
 dev_dependencies:

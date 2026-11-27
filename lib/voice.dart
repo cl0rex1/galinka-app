@@ -1,6 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,16 +24,49 @@ List<double> compressWave(List<double> wave, [int bars = 36]) {
   ];
 }
 
-/// Громкость с микрофона. ponytail: пока синтетическая — плавный шум вместо звука;
-/// настоящую запись подключим пакетом record вместе с сервером, форма волны останется той же.
-class FakeLevel {
-  final _r = math.Random();
-  double _v = .3, _t = 0;
+/// Громкость в дБ (−160…0) → 0…1 для волны: тише −45 дБ — тишина.
+double levelOf(double db) => ((db + 45) / 45).clamp(0.0, 1.0);
 
-  double next() {
-    _t += .35;
-    final target = .18 + .82 * (math.sin(_t) * .5 + .5) * (.35 + .65 * _r.nextDouble());
-    return _v += (target - _v) * .45;
+/// Запись с микрофона. В вебе [stop] отдаёт blob-ссылку, на устройстве — путь к файлу во временной папке.
+class VoiceRecorder {
+  final _r = AudioRecorder();
+  StreamSubscription<Amplitude>? _amp;
+  double level = 0;
+
+  /// false — нет доступа к микрофону или записать не вышло.
+  Future<bool> start() async {
+    try {
+      if (!await _r.hasPermission()) return false;
+      const formats = [(AudioEncoder.aacLc, 'm4a'), (AudioEncoder.opus, 'webm'), (AudioEncoder.wav, 'wav')];
+      final (enc, ext) = await (() async {
+        for (final f in formats) {
+          if (await _r.isEncoderSupported(f.$1)) return f;
+        }
+        return formats.last;
+      })();
+      final path = kIsWeb ? '' : '${(await getTemporaryDirectory()).path}/voice-${DateTime.now().millisecondsSinceEpoch}.$ext';
+      await _r.start(RecordConfig(encoder: enc, numChannels: 1), path: path);
+      level = 0;
+      _amp = _r.onAmplitudeChanged(const Duration(milliseconds: 80)).listen((a) => level = levelOf(a.current));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String?> stop() async {
+    await _amp?.cancel();
+    return _r.stop();
+  }
+
+  Future<void> cancel() async {
+    await _amp?.cancel();
+    await _r.cancel();
+  }
+
+  void dispose() {
+    _amp?.cancel();
+    _r.dispose();
   }
 }
 
@@ -60,11 +98,14 @@ class WavePainter extends CustomPainter {
 
 /// Голосовое в пузыре: кнопка, волна, время. Волна закрашивается по ходу; тап по волне — перемотка.
 class VoiceBody extends StatefulWidget {
-  const VoiceBody({super.key, required this.wave, required this.seconds, required this.out});
+  const VoiceBody({super.key, required this.wave, required this.seconds, required this.out, this.audio});
 
   final List<double> wave;
   final int seconds;
   final bool out;
+
+  /// Запись; без неё (демо) голосовое «играет» по таймеру.
+  final String? audio;
 
   @override
   State<VoiceBody> createState() => _VoiceBodyState();
@@ -76,13 +117,47 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
       if (s == AnimationStatus.completed) _c.value = 0;
     });
 
+  AudioPlayer? _player;
+  bool _playing = false;
+  Duration _length = Duration.zero;
+
+  bool get _on => _player == null ? _c.isAnimating : _playing;
+
+  @override
+  void initState() {
+    super.initState();
+    final a = widget.audio;
+    if (a == null) return;
+    _player = AudioPlayer()
+      ..setReleaseMode(ReleaseMode.stop)
+      ..setSource(kIsWeb ? UrlSource(a) : DeviceFileSource(a));
+    // У записи из браузера длины в файле может не быть — тогда берём ту, что намерили при записи.
+    _player!.onDurationChanged.listen((d) => _length = d);
+    // События приходят и после dispose — отсюда проверки mounted.
+    _player!.onPositionChanged.listen((pos) => mounted ? _c.value = (pos.inMilliseconds / _total.inMilliseconds).clamp(0.0, 1.0) : null);
+    _player!.onPlayerStateChanged.listen((st) => mounted ? setState(() => _playing = st == PlayerState.playing) : null);
+    _player!.onPlayerComplete.listen((_) => mounted ? _c.value = 0 : null);
+  }
+
+  Duration get _total => _length > Duration.zero ? _length : Duration(seconds: math.max(1, widget.seconds));
+
   @override
   void dispose() {
+    _player?.dispose();
     _c.dispose();
     super.dispose();
   }
 
-  void _toggle() => _c.isAnimating ? _c.stop() : _c.forward();
+  void _toggle() {
+    final pl = _player;
+    if (pl == null) return _c.isAnimating ? _c.stop() : _c.forward().ignore();
+    _playing ? pl.pause() : pl.resume();
+  }
+
+  void _seek(double x) {
+    _c.value = x;
+    _player?.seek(_total * x);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +170,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
       builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: [
         Semantics(
           button: true,
-          label: _c.isAnimating ? 'Пауза' : 'Слушать',
+          label: _on ? 'Пауза' : 'Слушать',
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: _toggle,
@@ -107,7 +182,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 160),
                 transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                child: Icon24(_c.isAnimating ? Ic.pause : Ic.play, key: ValueKey(_c.isAnimating), size: 20, color: onFg, stroke: 2.2),
+                child: Icon24(_on ? Ic.pause : Ic.play, key: ValueKey(_on), size: 20, color: onFg, stroke: 2.2),
               ),
             ),
           ),
@@ -115,8 +190,8 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
         const SizedBox(width: 10),
         Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           GestureDetector(
-            onTapDown: (d) => _c.value = (d.localPosition.dx / width).clamp(0.0, 1.0),
-            onHorizontalDragUpdate: (d) => _c.value = (d.localPosition.dx / width).clamp(0.0, 1.0),
+            onTapDown: (d) => _seek((d.localPosition.dx / width).clamp(0.0, 1.0)),
+            onHorizontalDragUpdate: (d) => _seek((d.localPosition.dx / width).clamp(0.0, 1.0)),
             child: CustomPaint(
               size: Size(width, 26),
               painter: WavePainter(widget.wave, progress: _c.value, played: fg, rest: rest),
@@ -124,7 +199,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
           ),
           const SizedBox(height: 2),
           Text(
-            formatSeconds(_c.isAnimating || _c.value > 0 ? (widget.seconds * _c.value).floor() : widget.seconds),
+            formatSeconds(_on || _c.value > 0 ? (widget.seconds * _c.value).floor() : widget.seconds),
             style: TextStyle(fontSize: 12, color: meta, fontFeatures: const [FontFeature.tabularFigures()]),
           ),
         ]),

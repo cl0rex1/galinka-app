@@ -14,7 +14,7 @@ import 'theme.dart';
 import 'voice.dart';
 
 class Msg {
-  const Msg(this.text, this.time, {this.author, this.read = false, this.reply, this.wave, this.seconds = 0, this.photos, this.file});
+  const Msg(this.text, this.time, {this.author, this.read = false, this.reply, this.wave, this.seconds = 0, this.photos, this.file, this.audio});
 
   final String text, time;
 
@@ -29,8 +29,11 @@ class Msg {
   final List<double>? wave;
   final int seconds;
 
-  /// Снимки (номера заглушек) и файл.
-  final List<int>? photos;
+  /// Запись голосового: путь к файлу или blob-ссылка в вебе; у демо-голосовых её нет.
+  final String? audio;
+
+  /// Снимки (номер заглушки или байты настоящего фото) и файл.
+  final List<Object>? photos;
   final FileInfo? file;
 
   bool get out => author == null;
@@ -124,7 +127,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Offset _drag = Offset.zero;
   final _wave = <double>[];
   final _clock = Stopwatch();
-  final _level = FakeLevel();
+  final _recorder = VoiceRecorder();
+  Future<bool>? _starting;
   Timer? _tick;
 
   void _recStart() {
@@ -133,7 +137,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _clock
       ..reset()
       ..start();
-    _tick = Timer.periodic(const Duration(milliseconds: 80), (_) => setState(() => _wave.add(_level.next())));
+    // Полоса записи появляется сразу, микрофон включается следом; нет доступа — запись сворачивается.
+    _starting = _recorder.start().then((ok) {
+      if (!ok && mounted) {
+        _tick?.cancel();
+        _clock.stop();
+        setState(() => _rec = false);
+        _toast('Нет доступа к микрофону');
+      }
+      return ok;
+    });
+    _tick = Timer.periodic(const Duration(milliseconds: 80), (_) => setState(() => _wave.add(_recorder.level)));
     setState(() {
       _rec = true;
       _locked = false;
@@ -153,15 +167,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
   }
 
-  void _recStop({required bool send}) {
+  Future<void> _recStop({required bool send}) async {
     if (!_rec) return;
     _tick?.cancel();
     _clock.stop();
-    final seconds = _clock.elapsed.inSeconds;
+    final ms = _clock.elapsedMilliseconds, wave = compressWave(_wave);
     setState(() => _rec = false);
-    if (!send) return;
-    if (seconds < 1) return _toast('Слишком коротко');
-    _post(Msg('', _now(), wave: compressWave(_wave), seconds: seconds));
+    if (!(await _starting ?? false)) return;
+    if (!send || ms < 1000) {
+      await _recorder.cancel();
+      if (send && mounted) _toast('Слишком коротко');
+      return;
+    }
+    final audio = await _recorder.stop();
+    if (audio == null || !mounted) return;
+    _post(Msg('', _now(), wave: wave, seconds: (ms / 1000).round(), audio: audio));
   }
 
   static String _now() {
@@ -258,6 +278,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   @override
   void dispose() {
     _tick?.cancel();
+    _recorder.dispose();
     _input.dispose();
     _focus.dispose();
     super.dispose();
@@ -825,7 +846,7 @@ class _Bubble extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 2, bottom: 4, right: 52),
-                  child: VoiceBody(wave: m.wave!, seconds: m.seconds, out: out),
+                  child: VoiceBody(wave: m.wave!, seconds: m.seconds, audio: m.audio, out: out),
                 ),
                 Positioned(right: 0, bottom: 0, child: metaRow),
               ],

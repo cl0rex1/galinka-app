@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -9,10 +11,18 @@ import 'widgets.dart';
 
 typedef FileInfo = ({String name, String size});
 
-/// Что выбрали в шторке: фото (номера снимков) или файл.
-typedef Attachment = ({List<int>? photos, FileInfo? file});
+/// Что выбрали в шторке: фото (номер заглушки или байты снимка) или файл.
+typedef Attachment = ({List<Object>? photos, FileInfo? file});
 
-// ponytail: снимки — нарисованные градиенты, пока нет доступа к галерее устройства (пакет image_picker + разрешения).
+/// 2 КБ, 1,2 МБ — как в Проводнике, с запятой.
+String formatSize(int bytes) {
+  if (bytes < 1024) return '$bytes Б';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} КБ';
+  final mb = bytes / 1024 / 1024;
+  return '${mb < 10 ? mb.toStringAsFixed(1).replaceAll('.', ',') : mb.round()} МБ';
+}
+
+// ponytail: «недавние снимки» в шторке — нарисованные градиенты; настоящие берутся кнопкой «С устройства» (системный выбор файлов).
 const _gradients = [
   [0xFFFFB199, 0xFFFF0844], [0xFF84FAB0, 0xFF8FD3F4], [0xFFA18CD1, 0xFFFBC2EB], [0xFFF6D365, 0xFFFDA085], //
   [0xFF30CFD0, 0xFF330867], [0xFF5EE7DF, 0xFFB490CA], [0xFFD4FC79, 0xFF96E6A1], [0xFF0F2027, 0xFF2C5364],
@@ -26,15 +36,17 @@ const demoFiles = <FileInfo>[
   (name: 'Список покупок.txt', size: '2 КБ'),
 ];
 
-/// Снимок-заглушка: градиент и мягкое «солнце», у каждого номера своё.
+/// Снимок: байты настоящего фото или заглушка — градиент и мягкое «солнце», у каждого номера свои.
 class Photo extends StatelessWidget {
-  const Photo(this.seed, {super.key});
+  const Photo(this.src, {super.key});
 
-  final int seed;
+  final Object src;
 
   @override
   Widget build(BuildContext context) {
-    final g = _gradients[seed % _gradients.length], r = math.Random(seed);
+    final s = src;
+    if (s is Uint8List) return Image.memory(s, fit: BoxFit.cover, cacheWidth: 720, gaplessPlayback: true);
+    final seed = s as int, g = _gradients[seed % _gradients.length], r = math.Random(seed);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -66,12 +78,12 @@ class Photo extends StatelessWidget {
 class PhotoGrid extends StatelessWidget {
   const PhotoGrid(this.photos, {super.key});
 
-  final List<int> photos;
+  final List<Object> photos;
 
   @override
   Widget build(BuildContext context) {
     const w = 236.0, gap = 2.0;
-    Widget tile(int s) => ClipRRect(borderRadius: BorderRadius.circular(4), child: Photo(s));
+    Widget tile(Object s) => ClipRRect(borderRadius: BorderRadius.circular(4), child: Photo(s));
     if (photos.length == 1) return SizedBox(width: w, height: 176, child: tile(photos[0]));
     return SizedBox(
       width: w,
@@ -171,12 +183,39 @@ class _AttachState extends State<_Attach> {
     ]);
   }
 
+  /// Системный выбор: снимки уходят сразу, файл — один.
+  Future<void> _device({required bool photos}) async {
+    final picked = photos ? await FilePicker.pickFiles(type: FileType.image) : [?await FilePicker.pickFile()];
+    if (picked.isEmpty || !mounted) return;
+    if (photos) {
+      final bytes = [for (final f in picked) await f.readAsBytes()];
+      if (mounted) Navigator.of(context).pop<Attachment>((photos: bytes, file: null));
+    } else {
+      final f = picked.first, size = await f.length();
+      if (mounted) Navigator.of(context).pop<Attachment>((photos: null, file: (name: f.name, size: size == null ? '' : formatSize(size))));
+    }
+  }
+
   Widget _gallery(Palette p) => GridView.builder(
         key: const ValueKey('gallery'),
         padding: const EdgeInsets.symmetric(horizontal: 2),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
-        itemCount: 24,
-        itemBuilder: (_, i) {
+        itemCount: 25,
+        itemBuilder: (_, cell) {
+          if (cell == 0) {
+            return Material(
+              color: p.bubbleIn,
+              child: InkWell(
+                onTap: () => _device(photos: true),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon24(Ic.image, color: p.acc),
+                  const SizedBox(height: 6),
+                  Text('С устройства', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.text)),
+                ]),
+              ),
+            );
+          }
+          final i = cell - 1;
           final n = _picked.indexOf(i) + 1;
           return Semantics(
             button: true,
@@ -215,6 +254,23 @@ class _AttachState extends State<_Attach> {
       );
 
   Widget _files(Palette p) => ListView(key: const ValueKey('files'), children: [
+        InkWell(
+          onTap: () => _device(photos: false),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Row(children: [
+              Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: p.acc.withValues(alpha: .14), shape: BoxShape.circle),
+                child: Icon24(Ic.file, size: 20, color: p.acc),
+              ),
+              const SizedBox(width: 10),
+              Text('Выбрать на устройстве', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.acc)),
+            ]),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 16, 6),
           child: Text('Недавние файлы', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2)),

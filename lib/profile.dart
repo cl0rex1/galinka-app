@@ -98,7 +98,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               for (final m in voices)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: Align(alignment: Alignment.centerLeft, child: VoiceBody(wave: m.wave!, seconds: m.seconds, out: false)),
+                  child: Align(alignment: Alignment.centerLeft, child: VoiceBody(wave: m.wave!, seconds: m.seconds, audio: m.audio, out: false)),
                 ),
             ]),
     };
