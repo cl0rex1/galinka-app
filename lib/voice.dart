@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -203,7 +204,25 @@ class MicButton extends StatelessWidget {
           ),
           Transform.translate(
             offset: Offset(lift.dx.clamp(-cancelAt, 0), lift.dy.clamp(-lockAt, 0)),
-            child: AnimatedScale(
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                // Живое пятно: дышит и меняет форму вместе с громкостью.
+                Positioned(
+                  left: -58,
+                  top: -58,
+                  right: -58,
+                  bottom: -58,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: recording ? 1 : 0,
+                      duration: const Duration(milliseconds: 300),
+                      child: recording ? RecordBlob(level: level, color: p.acc) : const SizedBox(),
+                    ),
+                  ),
+                ),
+                AnimatedScale(
               scale: recording && !locked ? 1.55 : 1,
               duration: const Duration(milliseconds: 260),
               curve: Motion.pop,
@@ -216,12 +235,7 @@ class MicButton extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: p.acc,
                   shape: BoxShape.circle,
-                  boxShadow: recording
-                      ? [
-                          BoxShadow(color: p.acc.withValues(alpha: .45), blurRadius: 18 + 26 * level, spreadRadius: 2 + 8 * level),
-                          BoxShadow(color: p.acc.withValues(alpha: .25), blurRadius: 60, spreadRadius: 6),
-                        ]
-                      : const [],
+
                 ),
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),
@@ -229,6 +243,8 @@ class MicButton extends StatelessWidget {
                   child: Icon24(arrow ? Ic.send : Ic.mic, key: ValueKey(arrow), color: p.onAcc, stroke: arrow ? 2.2 : 1.8),
                 ),
               ),
+            ),
+              ],
             ),
           ),
         ]),
@@ -251,7 +267,13 @@ class RecordBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal, fade = (1 + dragX / MicButton.cancelAt).clamp(0.0, 1.0);
     final tail = wave.length > 40 ? wave.sublist(wave.length - 40) : wave;
-    return SizedBox(
+    // Полоса записи въезжает справа, от кнопки.
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 320),
+      curve: Motion.screen,
+      builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(40 * (1 - v), 0), child: child)),
+      child: SizedBox(
       height: 44,
       child: Row(children: [
         const SizedBox(width: 16),
@@ -283,15 +305,135 @@ class RecordBar extends StatelessWidget {
                   opacity: fade,
                   child: Transform.translate(
                     offset: Offset(dragX * .5, 0),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon24(Ic.back, size: 16, color: p.text2),
-                      const SizedBox(width: 4),
-                      Text('Влево — отмена', style: TextStyle(fontSize: 14, color: p.text2)),
-                    ]),
+                    child: _Shimmer(
+                      base: p.text2,
+                      shine: p.text,
+                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Icon24(Ic.back, size: 16, color: Colors.white),
+                        const SizedBox(width: 4),
+                        const Text('Влево — отмена', style: TextStyle(fontSize: 14, color: Colors.white)),
+                      ]),
+                    ),
                   ),
                 ),
         ),
       ]),
+    ),
     );
   }
+}
+
+/// Блик бежит по тексту слева направо — как на «сдвиньте, чтобы разблокировать».
+class _Shimmer extends StatefulWidget {
+  const _Shimmer({required this.base, required this.shine, required this.child});
+
+  final Color base, shine;
+  final Widget child;
+
+  @override
+  State<_Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _c,
+    child: widget.child,
+    builder: (_, child) => ShaderMask(
+      blendMode: BlendMode.srcIn,
+      shaderCallback: (r) {
+        final x = -1 + 3 * _c.value;
+        return LinearGradient(
+          begin: Alignment(x - 1, 0),
+          end: Alignment(x, 0),
+          colors: [widget.base, widget.shine, widget.base],
+          stops: const [0, .5, 1],
+        ).createShader(r);
+      },
+      child: child,
+    ),
+  );
+}
+
+/// Пятно за кнопкой записи: два слоя с волнистым краем. Волны бегут по кругу,
+/// их высота и размер пятна следуют за сглаженной громкостью.
+class RecordBlob extends StatefulWidget {
+  const RecordBlob({super.key, required this.level, required this.color});
+
+  final double level;
+  final Color color;
+
+  @override
+  State<RecordBlob> createState() => _RecordBlobState();
+}
+
+class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  double _t = 0, _level = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker((elapsed) {
+      setState(() {
+        _t = elapsed.inMicroseconds / 1e6;
+        _level += (widget.level - _level) * .18; // сглаживание: пятно не дёргается от каждого скачка
+      });
+    })..start();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(painter: _BlobPainter(_t, _level, widget.color));
+}
+
+class _BlobPainter extends CustomPainter {
+  _BlobPainter(this.t, this.level, this.color);
+
+  final double t, level;
+  final Color color;
+
+  Path _blob(Offset c, double r, double wobble, double speed, int seed) {
+    final path = Path();
+    for (var i = 0; i <= 72; i++) {
+      final a = i / 72 * 2 * math.pi;
+      final k = 1 +
+          wobble *
+              (math.sin(3 * a + t * speed + seed) * .5 + math.sin(5 * a - t * speed * 1.3 + seed * 2) * .3 + math.sin(2 * a + t * speed * .7) * .2);
+      final pt = c + Offset(math.cos(a), math.sin(a)) * r * k;
+      i == 0 ? path.moveTo(pt.dx, pt.dy) : path.lineTo(pt.dx, pt.dy);
+    }
+    return path..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero), base = size.shortestSide / 2;
+    // Мягкий ореол
+    canvas.drawCircle(
+      c,
+      base * (.74 + .24 * level),
+      Paint()
+        ..color = color.withValues(alpha: .28)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22),
+    );
+    canvas.drawPath(_blob(c, base * (.6 + .3 * level), .05 + .12 * level, 1.6, 1), Paint()..color = color.withValues(alpha: .22));
+    canvas.drawPath(_blob(c, base * (.5 + .16 * level), .04 + .08 * level, 2.3, 4), Paint()..color = color.withValues(alpha: .38));
+  }
+
+  @override
+  bool shouldRepaint(_BlobPainter old) => true;
 }

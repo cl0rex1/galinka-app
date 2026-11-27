@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'attach.dart';
+import 'emoji.dart';
 import 'home.dart';
 import 'icons.dart';
 import 'message_menu.dart';
+import 'profile.dart';
 import 'theme.dart';
 import 'voice.dart';
 
@@ -90,6 +92,32 @@ class _ConversationScreenState extends State<ConversationScreen> {
   final _focus = FocusNode();
   Msg? _reply;
   final _reactions = <Msg, String>{};
+  bool _emoji = false;
+  final _recent = <String>[];
+
+  /// Вставить эмодзи на место курсора; оно же встаёт первым в «Недавние».
+  void _insert(String e) {
+    final v = _input.value, s = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    _input.value = TextEditingValue(text: v.text.replaceRange(s.start, s.end, e), selection: TextSelection.collapsed(offset: s.start + e.length));
+    setState(() {
+      _recent
+        ..remove(e)
+        ..insert(0, e);
+      if (_recent.length > 24) _recent.removeLast();
+    });
+  }
+
+  /// Стереть символ перед курсором целиком — эмодзи из нескольких кодов уходит за раз.
+  void _backspace() {
+    final v = _input.value, s = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    final before = v.text.substring(0, s.start), cut = s.isCollapsed ? before.characters.skipLast(1).toString() : before;
+    _input.value = TextEditingValue(text: cut + v.text.substring(s.end), selection: TextSelection.collapsed(offset: cut.length));
+  }
+
+  void _toggleEmoji() {
+    setState(() => _emoji = !_emoji);
+    _emoji ? _focus.unfocus() : _focus.requestFocus();
+  }
 
   // Запись голосового.
   bool _rec = false, _locked = false;
@@ -280,7 +308,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     onPressed: () => Navigator.of(context).maybePop(),
                     icon: Icon24(Ic.back, color: p.text),
                   ),
-                  Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null),
+                  // Нажатие на аватар или имя открывает профиль.
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      label: 'Профиль',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.of(context).push(slideRoute(ProfileScreen(chat: c, messages: _msgs))),
+                        child: Row(
+                          children: [
+                  Hero(tag: 'avatar-${c.name}', child: Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -295,6 +333,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         ),
                         if (!c.saved) status,
                       ],
+                    ),
+                  ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   IconButton(
@@ -501,6 +544,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                   maxLines: 5,
                                   textInputAction: TextInputAction.send,
                                   onSubmitted: (_) => _send(),
+                                  onTap: () => setState(() => _emoji = false),
                                   style: TextStyle(fontSize: 15, color: p.text),
                                   cursorColor: p.text,
                                   decoration: InputDecoration.collapsed(
@@ -510,9 +554,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Эмодзи',
-                                onPressed: () {},
-                                icon: Icon24(Ic.smile, color: p.text2),
+                                tooltip: _emoji ? 'Клавиатура' : 'Эмодзи',
+                                onPressed: _toggleEmoji,
+                                icon: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 180),
+                                  transitionBuilder: (c, a) => RotationTransition(turns: Tween(begin: .75, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
+                                  child: Icon24(_emoji ? Ic.keyboard : Ic.smile, key: ValueKey(_emoji), color: _emoji ? p.acc : p.text2),
+                                ),
                               ),
                             ],
                           ),
@@ -534,6 +582,14 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         },
                       ),
                     ],
+                  ),
+                  // Эмодзи выезжают на месте клавиатуры.
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 260),
+                    curve: Motion.screen,
+                    child: _emoji && !_rec
+                        ? EmojiPanel(recent: _recent, onPick: _insert, onBackspace: _backspace)
+                        : const SizedBox(width: double.infinity),
                   ),
                 ],
               ),
@@ -620,14 +676,17 @@ class _SwipeReply extends StatefulWidget {
 }
 
 class _SwipeReplyState extends State<_SwipeReply> with SingleTickerProviderStateMixin {
-  static const _threshold = 56.0, _limit = 80.0;
-  double _dx = 0, _from = 0;
+  static const _threshold = 56.0, _limit = 80.0, _deadZone = 20.0;
+  double _dx = 0, _from = 0, _pull = 0;
   late final AnimationController _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 260))
     ..addListener(() => setState(() => _dx = _from * (1 - Motion.screen.transform(_back.value))));
 
   bool get _armed => _dx <= -_threshold;
 
   void _update(DragUpdateDetails d) {
+    // Случайное касание при прокрутке не двигает пузырь: сначала палец должен уйти влево на 20 пикселей.
+    _pull += d.primaryDelta!;
+    if (_dx == 0 && _pull > -_deadZone) return;
     final was = _armed;
     setState(() => _dx = (_dx + d.primaryDelta! * (_armed ? .35 : 1)).clamp(-_limit, 0));
     if (_armed != was) HapticFeedback.selectionClick();
@@ -649,7 +708,10 @@ class _SwipeReplyState extends State<_SwipeReply> with SingleTickerProviderState
   Widget build(BuildContext context) {
     final p = context.pal, t = (-_dx / _threshold).clamp(0.0, 1.0);
     return GestureDetector(
-      onHorizontalDragStart: (_) => _back.stop(),
+      onHorizontalDragStart: (_) {
+        _back.stop();
+        _pull = 0;
+      },
       onHorizontalDragUpdate: _update,
       onHorizontalDragEnd: _end,
       onHorizontalDragCancel: _end,

@@ -1,5 +1,7 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -115,29 +117,26 @@ class _HomeScreenState extends State<HomeScreen> {
       ));
   }
 
-  /// Вправо — прочитать и закрепить, влево — звук и удаление.
+  /// Свайп только влево. Справа первой проявляется «Прочитать», «Удалить» — последней, при полном сдвиге.
   Widget _row(ChatPreview c, bool last) {
     final p = context.pal;
     return _SwipeRow(
       key: ValueKey(c.name),
-      start: [
+      actions: [
+        (icon: Ic.trash, label: 'Удалить', bg: p.text, fg: p.bg, onTap: () => _remove(c)),
+        (icon: Ic.mute, label: c.muted ? 'Со звуком' : 'Без звука', bg: p.bubbleIn, fg: p.text, onTap: () => _put(c, c.copyWith(muted: !c.muted))),
+        (icon: Ic.pin, label: c.pinned ? 'Открепить' : 'Закрепить', bg: p.bubbleIn, fg: p.text, onTap: () => _put(c, c.copyWith(pinned: !c.pinned))),
         (
           icon: Ic.read,
-          label: c.unread > 0 ? 'Прочитать' : 'Не прочитано',
+          label: c.unread > 0 ? 'Прочитать' : 'Пометить',
           bg: p.acc,
           fg: p.onAcc,
           onTap: () => _put(c, c.copyWith(unread: c.unread > 0 ? 0 : 1, mention: false)),
         ),
-        (icon: Ic.pin, label: c.pinned ? 'Открепить' : 'Закрепить', bg: p.line2, fg: p.text, onTap: () => _put(c, c.copyWith(pinned: !c.pinned))),
-      ],
-      end: [
-        (icon: Ic.mute, label: c.muted ? 'Со звуком' : 'Без звука', bg: p.line2, fg: p.text, onTap: () => _put(c, c.copyWith(muted: !c.muted))),
-        (icon: Ic.trash, label: 'Удалить', bg: p.text, fg: p.bg, onTap: () => _remove(c)),
       ],
       child: _ChatRow(c, last: last),
     );
   }
-
   @override
   Widget build(BuildContext context) {
     final p = context.pal, unread = _chats.where((c) => c.unread > 0).length, shown = _shown;
@@ -395,11 +394,12 @@ class _ChatRow extends StatelessWidget {
 
 typedef _Act = ({String icon, String label, Color bg, Color fg, VoidCallback onTap});
 
-/// Строка, которая сдвигается и открывает кнопки по краям. Отпущенная — встаёт открытой или закрытой.
+/// Строка сдвигается влево и открывает круглые кнопки; каждая проявляется, когда до неё доходит край.
+/// Защита от случайного сдвига: только влево, первые 28 пикселей — мёртвая зона, открыта всегда одна строка.
 class _SwipeRow extends StatefulWidget {
-  const _SwipeRow({super.key, required this.start, required this.end, required this.child});
+  const _SwipeRow({super.key, required this.actions, required this.child});
 
-  final List<_Act> start, end;
+  final List<_Act> actions;
   final Widget child;
 
   @override
@@ -407,72 +407,128 @@ class _SwipeRow extends StatefulWidget {
 }
 
 class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixin {
-  static const _w = 78.0;
-  double _dx = 0, _from = 0, _to = 0;
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 300))
+  static const _slot = 70.0, _deadZone = 28.0;
+  static _SwipeRowState? _opened;
+
+  double _dx = 0, _from = 0, _to = 0, _base = 0, _pull = 0;
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 340))
     ..addListener(() => setState(() => _dx = _from + (_to - _from) * Motion.screen.transform(_c.value)));
 
+  double get _openAt => -widget.actions.length * _slot;
+
   void _settle(double to) {
+    if (to != 0 && _opened != this) {
+      _opened?._settle(0);
+      _opened = this;
+    }
+    if (to == 0 && _opened == this) _opened = null;
     _from = _dx;
     _to = to;
     _c.forward(from: 0);
   }
 
+  void _start(DragStartDetails _) {
+    _c.stop();
+    _base = _dx;
+    _pull = 0;
+  }
+
+  void _update(DragUpdateDetails d) {
+    _pull += d.primaryDelta!;
+    // Закрытая строка стоит на месте, пока палец не ушёл влево дальше мёртвой зоны.
+    final raw = math.min(0.0, _base == 0 ? _pull + _deadZone : _base + _pull);
+    // За последней кнопкой — тугая резинка.
+    final next = raw < _openAt ? _openAt + (raw - _openAt) * .25 : raw;
+    if (next <= _openAt && _dx > _openAt) HapticFeedback.selectionClick();
+    setState(() => _dx = next);
+  }
+
   void _release(DragEndDetails d) {
-    final v = d.primaryVelocity ?? 0, open = (_dx > 0 ? widget.start : widget.end).length * _w * _dx.sign;
-    final keep = _dx.sign * v > 300 || (_dx.sign * v > -300 && _dx.abs() > open.abs() / 2);
-    _settle(keep ? open : 0);
+    final v = d.primaryVelocity ?? 0;
+    _settle(v < -400 || (v < 400 && _dx < _openAt / 2) ? _openAt : 0);
   }
 
   @override
   void dispose() {
+    if (_opened == this) _opened = null;
     _c.dispose();
     super.dispose();
   }
 
-  Widget _button(_Act a) => SizedBox(
-    width: _w,
-    child: Material(
-      color: a.bg,
-      child: InkWell(
-        onTap: () {
-          _settle(0);
-          a.onTap();
-        },
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon24(a.icon, size: 22, color: a.fg),
-            const SizedBox(height: 4),
-            Text(a.label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: a.fg)),
-          ],
-        ),
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
+    final p = context.pal, n = widget.actions.length;
     return GestureDetector(
-      onHorizontalDragStart: (_) => _c.stop(),
-      onHorizontalDragUpdate: (d) => setState(() => _dx = (_dx + d.primaryDelta!).clamp(-widget.end.length * _w, widget.start.length * _w)),
+      onHorizontalDragStart: _start,
+      onHorizontalDragUpdate: _update,
       onHorizontalDragEnd: _release,
       child: ClipRect(
         child: Stack(
           children: [
-            // Кнопки видны только с той стороны, куда сдвинута строка.
             if (_dx != 0)
-              Positioned.fill(
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                width: -_openAt,
                 child: Row(
-                  mainAxisAlignment: _dx > 0 ? MainAxisAlignment.start : MainAxisAlignment.end,
-                  children: [for (final a in _dx > 0 ? widget.start : widget.end) _button(a)],
+                  children: [
+                    for (var i = 0; i < n; i++)
+                      Builder(builder: (context) {
+                        // Кнопка справа проявляется первой: её доля — сколько края уже прошло по её месту.
+                        final a = widget.actions[i], r = ((-_dx - (n - 1 - i) * _slot) / _slot).clamp(0.0, 1.0);
+                        return SizedBox(
+                          width: _slot,
+                          child: Opacity(
+                            opacity: r,
+                            child: Transform.scale(
+                              scale: .4 + .6 * Curves.easeOutBack.transform(r),
+                              child: Semantics(
+                                button: true,
+                                label: a.label,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    _settle(0);
+                                    a.onTap();
+                                  },
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        width: 44,
+                                        height: 44,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(color: a.bg, shape: BoxShape.circle),
+                                        child: Icon24(a.icon, size: 20, color: a.fg),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        a.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.fade,
+                                        softWrap: false,
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: p.text2),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
                 ),
               ),
             Transform.translate(
               offset: Offset(_dx, 0),
-              child: ColoredBox(
-                color: p.bg,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: p.bg,
+                  // Тень по правому краю отделяет строку от кнопок.
+                  boxShadow: _dx == 0 ? null : [BoxShadow(color: Colors.black.withValues(alpha: .25), blurRadius: 16, offset: const Offset(4, 0))],
+                ),
                 // Открытая строка по нажатию закрывается, а не открывает чат.
                 child: _dx == 0
                     ? widget.child
@@ -489,7 +545,6 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
     );
   }
 }
-
 /// Нижняя капсула разделов.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.index, required this.onTab});

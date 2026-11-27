@@ -24,7 +24,9 @@ abstract final class Ic {
   static const mic = 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21';
   static final group = '${_circle(9, 8, 3.5)}M2.5 19c1-3.2 3.4-5 6.5-5s5.5 1.8 6.5 5M15.5 4.8a3.5 3.5 0 0 1 0 6.4M17.5 14.4c2 .8 3.4 2.4 4 4.6';
   static final invite = '${_circle(10, 8, 4)}M3 20c1.4-3.4 4-5 7-5 1.3 0 2.5.3 3.5.8M18 14v6M15 17h6';
-  static const file = 'M7 3.5h7l4 4v13H7ZM14 3.5v4h4M9.5 12.5h6M9.5 16h4';
+  static const backspace = 'M9 5h11v14H9l-6-7ZM12 9.5l5 5m0-5-5 5';
+  static const keyboard = 'M3 6.5h18v11H3ZM7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M8 14h8';
+  static const file ='M7 3.5h7l4 4v13H7ZM14 3.5v4h4M9.5 12.5h6M9.5 16h4';
   static const play = 'M8.5 6.2v11.6a.7.7 0 0 0 1.1.6l8.6-5.8a.7.7 0 0 0 0-1.2L9.6 5.6a.7.7 0 0 0-1.1.6Z';
   static const pause = 'M9 6.5v11M15 6.5v11';
   static const lock = 'M6.5 11h11v8.5h-11ZM8.5 11V8a3.5 3.5 0 0 1 7 0v3';
