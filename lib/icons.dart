@@ -22,7 +22,14 @@ abstract final class Ic {
   static const clip = 'm20 11.5-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8';
   static final smile = '${_circle(12, 12, 8.5)}M8.5 14a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01';
   static const mic = 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21';
-  static const copy = 'M9 9h10v10H9ZM5 15V5h10';
+  static final group = '${_circle(9, 8, 3.5)}M2.5 19c1-3.2 3.4-5 6.5-5s5.5 1.8 6.5 5M15.5 4.8a3.5 3.5 0 0 1 0 6.4M17.5 14.4c2 .8 3.4 2.4 4 4.6';
+  static final invite = '${_circle(10, 8, 4)}M3 20c1.4-3.4 4-5 7-5 1.3 0 2.5.3 3.5.8M18 14v6M15 17h6';
+  static const file = 'M7 3.5h7l4 4v13H7ZM14 3.5v4h4M9.5 12.5h6M9.5 16h4';
+  static const play = 'M8.5 6.2v11.6a.7.7 0 0 0 1.1.6l8.6-5.8a.7.7 0 0 0 0-1.2L9.6 5.6a.7.7 0 0 0-1.1.6Z';
+  static const pause = 'M9 6.5v11M15 6.5v11';
+  static const lock = 'M6.5 11h11v8.5h-11ZM8.5 11V8a3.5 3.5 0 0 1 7 0v3';
+  static const up = 'm7 14 5-5 5 5';
+  static const copy ='M9 9h10v10H9ZM5 15V5h10';
   static const trash = 'M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13';
   static const reply ='M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1';
   static const send = 'M12 19V5M6 11l6-6 6 6';

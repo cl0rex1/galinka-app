@@ -1,10 +1,15 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
+import 'contacts.dart';
 import 'conversation.dart';
 import 'icons.dart';
+import 'search.dart';
 import 'settings.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 /// Строка списка чатов. ponytail: демонстрационные данные, пока клиент не подключён к серверу.
 class ChatPreview {
@@ -23,11 +28,17 @@ class ChatPreview {
     this.read = false,
     this.saved = false,
     this.group = false,
+    this.fresh = false,
+    this.members = 14,
   });
 
   final String name, initials, last, time;
   final int unread;
   final bool mention, pinned, muted, online, plus, read, saved, group;
+
+  /// Только что созданный чат — без демо-переписки.
+  final bool fresh;
+  final int members;
 
   /// «печатает…» или «Черновик:» — серым курсивом вместо последнего сообщения.
   final String? status;
@@ -47,6 +58,8 @@ class ChatPreview {
     read: read,
     saved: saved,
     group: group,
+    fresh: fresh,
+    members: members,
   );
 }
 
@@ -68,7 +81,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _filter = 0;
+  int _filter = 0, _tab = 0;
   final _chats = [...demoChats];
 
   /// Закреплённые сверху, остальные в прежнем порядке.
@@ -77,6 +90,13 @@ class _HomeScreenState extends State<HomeScreen> {
       for (final c in _chats)
         if (c.pinned == pinned && (_filter != 1 || c.unread > 0) && (_filter != 2 || c.group)) c,
   ];
+
+  /// Открыть чат; новый (из контактов или созданная группа) встаёт в список.
+  void _open(ChatPreview c) {
+    final known = _chats.where((x) => x.name == c.name).firstOrNull;
+    if (known == null) setState(() => _chats.insert(0, c));
+    Navigator.of(context).push(slideRoute(ConversationScreen(chat: known ?? c)));
+  }
 
   void _put(ChatPreview old, ChatPreview neu) => setState(() => _chats[_chats.indexOf(old)] = neu);
 
@@ -126,7 +146,11 @@ class _HomeScreenState extends State<HomeScreen> {
         bottom: false,
         child: Stack(
           children: [
-            Column(
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: _tab == 1
+                  ? ContactsView(onOpen: _open, onNewGroup: () => showNewChat(context, onOpen: _open, group: true))
+                  : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
@@ -141,24 +165,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       IconButton(
                         tooltip: 'Новый чат',
-                        onPressed: () {},
+                        onPressed: () => showNewChat(context, onOpen: _open),
                         icon: Icon24(Ic.pen, color: p.acc),
                       ),
                     ],
                   ),
                 ),
-                Container(
-                  height: 40,
-                  margin: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(20)),
-                  child: Row(
-                    children: [
-                      Icon24(Ic.search, size: 20, color: p.text2),
-                      const SizedBox(width: 8),
-                      Text('Поиск', style: TextStyle(fontSize: 15, color: p.text2)),
-                    ],
-                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                  child: SearchField(onTap: () => Navigator.of(context).push(riseRoute(SearchScreen(chats: _shown)))),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -183,7 +198,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
-            const Positioned(left: 16, right: 16, bottom: 24, child: _TabBar()),
+            ),
+            Positioned(left: 16, right: 16, bottom: 24, child: _TabBar(index: _tab, onTab: (i) => setState(() => _tab = i))),
           ],
         ),
       ),
@@ -476,7 +492,10 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
 
 /// Нижняя капсула разделов.
 class _TabBar extends StatelessWidget {
-  const _TabBar();
+  const _TabBar({required this.index, required this.onTab});
+
+  final int index;
+  final ValueChanged<int> onTab;
 
   @override
   Widget build(BuildContext context) {
@@ -502,20 +521,50 @@ class _TabBar extends StatelessWidget {
         ),
       ),
     );
-    return Container(
-      height: 64,
+    // Стекло: список виден сквозь панель размытым.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: p.surface,
         borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: p.line),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 8))],
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .22), blurRadius: 28, offset: const Offset(0, 10))],
       ),
-      child: Row(
-        children: [
-          tab(Ic.chats, 'Чаты', on: true),
-          tab(Ic.user, 'Контакты'),
-          tab(Ic.gear, 'Настройки', onTap: () => Navigator.of(context).push(slideRoute(const SettingsScreen()))),
-        ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(32),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+          child: Container(
+            height: 64,
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: p.surface.withValues(alpha: .62),
+              borderRadius: BorderRadius.circular(32),
+              border: Border.all(color: p.text.withValues(alpha: .08)),
+            ),
+            child: Stack(
+              children: [
+                // Подложка выбранного раздела переезжает под нужную вкладку.
+                AnimatedAlign(
+                  alignment: Alignment(-1 + index * 2 / 2, 0),
+                  duration: const Duration(milliseconds: 420),
+                  curve: Motion.screen,
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / 3,
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: p.text.withValues(alpha: .09), borderRadius: BorderRadius.circular(27)),
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    tab(Ic.chats, 'Чаты', on: index == 0, onTap: () => onTab(0)),
+                    tab(Ic.user, 'Контакты', on: index == 1, onTap: () => onTab(1)),
+                    tab(Ic.gear, 'Настройки', onTap: () => Navigator.of(context).push(slideRoute(const SettingsScreen()))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

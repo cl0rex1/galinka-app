@@ -16,10 +16,11 @@ Route<String> messageMenuRoute({
   required bool out,
   required double inset,
   required bool pinned,
+  bool copy = true,
   String? reaction,
 }) =>
     _MenuRoute(
-      (animation) => _Menu(animation: animation, rect: rect, bubble: bubble, out: out, inset: inset, pinned: pinned, reaction: reaction),
+      (animation) => _Menu(animation: animation, rect: rect, bubble: bubble, out: out, inset: inset, pinned: pinned, copy: copy, reaction: reaction),
     );
 
 /// Всплывающий маршрут, а не страница: экран переписки под меню не уезжает, только размывается.
@@ -52,13 +53,14 @@ class _Menu extends StatelessWidget {
     required this.out,
     required this.inset,
     required this.pinned,
+    required this.copy,
     this.reaction,
   });
 
   final Animation<double> animation;
   final Rect rect;
   final Widget bubble;
-  final bool out, pinned;
+  final bool out, pinned, copy;
   final double inset;
   final String? reaction;
 
@@ -69,7 +71,7 @@ class _Menu extends StatelessWidget {
     final p = context.pal, mq = MediaQuery.of(context), size = mq.size;
     final items = [
       ('reply', Ic.reply, 'Ответить'),
-      ('copy', Ic.copy, 'Копировать'),
+      if (copy) ('copy', Ic.copy, 'Копировать'),
       ('pin', Ic.pin, pinned ? 'Открепить' : 'Закрепить'),
       ('delete', Ic.trash, 'Удалить'),
     ];

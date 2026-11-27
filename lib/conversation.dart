@@ -1,14 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
+import 'attach.dart';
 import 'home.dart';
 import 'icons.dart';
 import 'message_menu.dart';
 import 'theme.dart';
+import 'voice.dart';
 
 class Msg {
-  const Msg(this.text, this.time, {this.author, this.read = false, this.reply});
+  const Msg(this.text, this.time, {this.author, this.read = false, this.reply, this.wave, this.seconds = 0, this.photos, this.file});
 
   final String text, time;
 
@@ -18,13 +22,33 @@ class Msg {
 
   /// На что отвечает это сообщение.
   final Msg? reply;
+
+  /// Голосовое: волна и длина; текста у него нет.
+  final List<double>? wave;
+  final int seconds;
+
+  /// Снимки (номера заглушек) и файл.
+  final List<int>? photos;
+  final FileInfo? file;
+
   bool get out => author == null;
+  String get preview => wave != null
+      ? 'Голосовое, ${formatSeconds(seconds)}'
+      : photos != null
+      ? (photos!.length == 1 ? 'Фото' : '${photos!.length} фото')
+      : file?.name ?? text;
 }
+
+const _demoWave = [
+  .2, .35, .6, .45, .8, .95, .7, .5, .3, .55, .75, .9, .6, .4, .25, .45, .7, .85, //
+  .65, .5, .35, .6, .8, .55, .3, .2, .4, .65, .9, .7, .45, .3, .5, .35, .2, .15,
+];
 
 // ponytail: демонстрационная переписка, пока клиент не подключён к серверу.
 const _group = [
   Msg('@кирилл, захвати гитару!', '20:12', author: 'Маша'),
   Msg('Закат с балкона, пока ждём', '20:14', author: 'Маша'),
+  Msg('', '20:15', author: 'Маша', wave: _demoWave, seconds: 14),
   Msg('Уже в чехле, выезжаю через десять минут', '20:19', read: true),
   Msg('Шашлык с меня', '20:30', author: 'Денис'),
   Msg('Калину соберём заодно', '20:31', author: 'Денис'),
@@ -36,6 +60,20 @@ const _private = [
   Msg('Увидимся в субботу?', '18:07', author: 'они'),
 ];
 
+/// Переписка чата. ponytail: все группы делят одну демо-переписку, остальные чаты — одну личную.
+List<Msg> demoMessages(ChatPreview c) => c.fresh
+    ? const []
+    : c.saved
+    ? const [Msg('Купить зерновой кофе', '19:10')]
+    : c.group
+    ? _group
+    : _private;
+
+/// Что искать в чате: у «Пятницы» — вся демо-переписка, у остальных — последнее сообщение из списка.
+List<Msg> searchableMessages(ChatPreview c) => c.name == 'Пятница у Дениса'
+    ? demoMessages(c).where((m) => m.wave == null).toList()
+    : [if (c.last.isNotEmpty) Msg(c.last, c.time)];
+
 class ConversationScreen extends StatefulWidget {
   const ConversationScreen({super.key, required this.chat});
 
@@ -46,19 +84,69 @@ class ConversationScreen extends StatefulWidget {
 }
 
 class _ConversationScreenState extends State<ConversationScreen> {
-  late final _msgs = [
-    ...(widget.chat.group
-        ? _group
-        : widget.chat.saved
-        ? const [Msg('Купить зерновой кофе', '19:10')]
-        : _private),
-  ];
+  late final _msgs = [...demoMessages(widget.chat)];
   final _list = GlobalKey<AnimatedListState>();
   final _input = TextEditingController();
   final _focus = FocusNode();
   Msg? _reply;
   final _reactions = <Msg, String>{};
-  late String? _pin = widget.chat.group ? 'сбор в 20:00 на Лесной, 14' : null;
+
+  // Запись голосового.
+  bool _rec = false, _locked = false;
+  Offset _drag = Offset.zero;
+  final _wave = <double>[];
+  final _clock = Stopwatch();
+  final _level = FakeLevel();
+  Timer? _tick;
+
+  void _recStart() {
+    HapticFeedback.mediumImpact();
+    _wave.clear();
+    _clock
+      ..reset()
+      ..start();
+    _tick = Timer.periodic(const Duration(milliseconds: 80), (_) => setState(() => _wave.add(_level.next())));
+    setState(() {
+      _rec = true;
+      _locked = false;
+      _drag = Offset.zero;
+    });
+  }
+
+  void _recMove(Offset o) {
+    if (!_rec || _locked) return;
+    setState(() => _drag = Offset(o.dx.clamp(-200, 0), o.dy.clamp(-200, 0)));
+    if (o.dx < -MicButton.cancelAt) {
+      HapticFeedback.lightImpact();
+      _recStop(send: false);
+    } else if (o.dy < -MicButton.lockAt) {
+      HapticFeedback.selectionClick();
+      setState(() => _locked = true);
+    }
+  }
+
+  void _recStop({required bool send}) {
+    if (!_rec) return;
+    _tick?.cancel();
+    _clock.stop();
+    final seconds = _clock.elapsed.inSeconds;
+    setState(() => _rec = false);
+    if (!send) return;
+    if (seconds < 1) return _toast('Слишком коротко');
+    _post(Msg('', _now(), wave: compressWave(_wave), seconds: seconds));
+  }
+
+  static String _now() {
+    final now = TimeOfDay.now();
+    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  }
+
+  void _post(Msg m) {
+    _msgs.add(m);
+    _list.currentState!.insertItem(0, duration: const Duration(milliseconds: 380));
+    setState(() => _reply = null);
+  }
+  late String? _pin = widget.chat.group && !widget.chat.fresh ? 'сбор в 20:00 на Лесной, 14' : null;
 
   /// Долгое нажатие или правая кнопка мыши: меню над размытой лентой.
   Future<void> _menu(BuildContext bubbleContext, Msg m, Widget bubble) async {
@@ -69,7 +157,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
       bubble: bubble,
       out: m.out,
       inset: widget.chat.group ? 40 : 0,
-      pinned: _pin == m.text,
+      pinned: _pin == m.preview,
+      copy: m.text.isNotEmpty,
       reaction: _reactions[m],
     ));
     if (pick == null || !mounted) return;
@@ -80,7 +169,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
         await Clipboard.setData(ClipboardData(text: m.text));
         if (mounted) _toast('Скопировано');
       case 'pin':
-        setState(() => _pin = _pin == m.text ? null : m.text);
+        setState(() => _pin = _pin == m.preview ? null : m.preview);
       case 'delete':
         _delete(m);
       default:
@@ -140,6 +229,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   @override
   void dispose() {
+    _tick?.cancel();
     _input.dispose();
     _focus.dispose();
     super.dispose();
@@ -148,10 +238,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _send() {
     final text = _input.text.trim();
     if (text.isEmpty) return;
-    final now = TimeOfDay.now();
-    _msgs.add(Msg(text, '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}', reply: _reply));
-    _list.currentState!.insertItem(0, duration: const Duration(milliseconds: 380));
-    _reply = null;
+    _post(Msg(text, _now(), reply: _reply));
     _input.clear(); // поле очищается сразу: очередь не ждёт сети
     _focus.requestFocus();
     setState(() {});
@@ -169,7 +256,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           )
         : Text(
             c.group
-                ? '14 участников'
+                ? '${c.members} участник${c.members % 10 == 1 && c.members % 100 != 11 ? '' : c.members % 10 >= 2 && c.members % 10 <= 4 && (c.members % 100 < 12 || c.members % 100 > 14) ? 'а' : 'ов'}'
                 : c.online
                 ? 'в сети'
                 : 'был недавно',
@@ -270,7 +357,22 @@ class _ConversationScreenState extends State<ConversationScreen> {
             ),
             // Лента: новые сообщения снизу
             Expanded(
-              child: AnimatedList(
+              child: Stack(
+                children: [
+                  if (_msgs.isEmpty)
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Avatar(c.initials, size: 72),
+                          const SizedBox(height: 14),
+                          Text('Здесь пока тихо', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
+                          const SizedBox(height: 4),
+                          Text('Напишите первое сообщение', style: TextStyle(fontSize: 14, color: p.text2)),
+                        ],
+                      ),
+                    ),
+                  AnimatedList(
                 key: _list,
                 reverse: true,
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -322,6 +424,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   );
                 },
               ),
+            ],
+              ),
             ),
             // Поле ввода
             Container(
@@ -345,7 +449,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 Icon24(Ic.reply, size: 20, color: p.acc),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: _Quote(_who(_reply!), _reply!.text, color: p.acc, textColor: p.text2),
+                                  child: _Quote(_who(_reply!), _reply!.preview, color: p.acc, textColor: p.text2),
                                 ),
                                 IconButton(
                                   tooltip: 'Не отвечать',
@@ -359,13 +463,31 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      IconButton(
-                        tooltip: 'Вложение',
-                        onPressed: () {},
-                        icon: Icon24(Ic.clip, color: p.text2),
+                      // Состав ряда не меняется во время записи — иначе кнопка микрофона потеряет палец.
+                      SizedBox(
+                        width: 48,
+                        child: _rec
+                            ? null
+                            : IconButton(
+                                tooltip: 'Вложение',
+                                onPressed: () async {
+                                  final a = await showAttach(context);
+                                  if (a == null || !mounted) return;
+                                  _post(Msg('', _now(), photos: a.photos, file: a.file, reply: _reply));
+                                },
+                                icon: Icon24(Ic.clip, color: p.text2),
+                              ),
                       ),
                       Expanded(
-                        child: Container(
+                        child: _rec
+                            ? RecordBar(
+                                seconds: _clock.elapsed.inSeconds,
+                                wave: _wave,
+                                locked: _locked,
+                                dragX: _drag.dx,
+                                onCancel: () => _recStop(send: false),
+                              )
+                            : Container(
                           constraints: const BoxConstraints(minHeight: 44),
                           padding: const EdgeInsets.only(left: 16, right: 4),
                           decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(22)),
@@ -397,47 +519,26 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      _SendButton(hasText: _input.text.trim().isNotEmpty, onSend: _send),
+                      MicButton(
+                        hasText: _input.text.trim().isNotEmpty,
+                        recording: _rec,
+                        locked: _locked,
+                        drag: _drag,
+                        level: _wave.isEmpty ? 0 : _wave.last,
+                        onSend: () => _rec ? _recStop(send: true) : _send(),
+                        onTapMic: () => _toast('Удерживайте, чтобы записать'),
+                        onStart: _recStart,
+                        onMove: _recMove,
+                        onEnd: () {
+                          if (!_locked) _recStop(send: true);
+                        },
+                      ),
                     ],
                   ),
                 ],
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Микрофон, пока поле пустое; стрелка отправки, когда есть текст. Значок меняется на месте.
-class _SendButton extends StatelessWidget {
-  const _SendButton({required this.hasText, required this.onSend});
-
-  final bool hasText;
-  final VoidCallback onSend;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return Semantics(
-      button: true,
-      label: hasText ? 'Отправить' : 'Записать голосовое',
-      child: GestureDetector(
-        onTap: hasText ? onSend : null,
-        child: Container(
-          width: 44,
-          height: 44,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: p.acc, shape: BoxShape.circle),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            transitionBuilder: (child, a) => ScaleTransition(
-              scale: a,
-              child: FadeTransition(opacity: a, child: child),
-            ),
-            child: Icon24(hasText ? Ic.send : Ic.mic, key: ValueKey(hasText), color: p.onAcc, stroke: hasText ? 2.2 : 1.8),
-          ),
         ),
       ),
     );
@@ -600,7 +701,7 @@ class _Bubble extends StatelessWidget {
     );
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .74),
-      padding: const EdgeInsets.fromLTRB(12, 7, 12, 6),
+      padding: m.photos != null ? const EdgeInsets.all(3) : const EdgeInsets.fromLTRB(12, 7, 12, 6),
       decoration: BoxDecoration(
         color: out ? p.acc : p.bubbleIn,
         borderRadius: BorderRadius.only(
@@ -615,16 +716,59 @@ class _Bubble extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (group && !out && runStart)
-            Text(
-              m.author!,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text),
+            Padding(
+              padding: m.photos != null ? const EdgeInsets.fromLTRB(9, 4, 9, 4) : EdgeInsets.zero,
+              child: Text(
+                m.author!,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text),
+              ),
             ),
           if (m.reply != null)
             Padding(
               padding: const EdgeInsets.only(top: 3, bottom: 4),
-              child: _Quote(quoteFrom!, m.reply!.text, color: out ? p.onAcc : p.acc, textColor: meta),
+              child: _Quote(quoteFrom!, m.reply!.preview, color: out ? p.onAcc : p.acc, textColor: meta),
             ),
           // Время встаёт в конец последней строки: под него оставлено место в тексте.
+          if (m.photos != null)
+            Stack(
+              children: [
+                ClipRRect(borderRadius: BorderRadius.circular(17), child: PhotoGrid(m.photos!)),
+                // Время на снимке — на тёмной подложке.
+                Positioned(
+                  right: 8,
+                  bottom: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: .45), borderRadius: BorderRadius.circular(10)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(m.time, style: const TextStyle(fontSize: 12, color: Colors.white)),
+                        if (out) ...[const SizedBox(width: 3), Icon24(m.read ? Ic.read : Ic.sent, size: 16, color: Colors.white, stroke: 2)],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else if (m.file != null)
+            Stack(
+              children: [
+                Padding(padding: const EdgeInsets.only(top: 2, bottom: 16), child: FileBody(m.file!, out: out)),
+                Positioned(right: 0, bottom: 0, child: metaRow),
+              ],
+            )
+          else if (m.wave != null)
+            Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2, bottom: 4, right: 52),
+                  child: VoiceBody(wave: m.wave!, seconds: m.seconds, out: out),
+                ),
+                Positioned(right: 0, bottom: 0, child: metaRow),
+              ],
+            )
+          else
           Stack(
             children: [
               Text.rich(
