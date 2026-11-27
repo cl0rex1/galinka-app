@@ -31,6 +31,23 @@ class ChatPreview {
 
   /// «печатает…» или «Черновик:» — серым курсивом вместо последнего сообщения.
   final String? status;
+
+  ChatPreview copyWith({int? unread, bool? mention, bool? pinned, bool? muted}) => ChatPreview(
+    name,
+    initials,
+    last,
+    time,
+    unread: unread ?? this.unread,
+    mention: mention ?? this.mention,
+    pinned: pinned ?? this.pinned,
+    muted: muted ?? this.muted,
+    online: online,
+    plus: plus,
+    status: status,
+    read: read,
+    saved: saved,
+    group: group,
+  );
 }
 
 const demoChats = [
@@ -52,22 +69,58 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _filter = 0;
+  final _chats = [...demoChats];
 
-  List<ChatPreview> get _shown => switch (_filter) {
-    1 => [
-      for (final c in demoChats)
-        if (c.unread > 0) c,
-    ],
-    2 => [
-      for (final c in demoChats)
-        if (c.group) c,
-    ],
-    _ => demoChats,
-  };
+  /// Закреплённые сверху, остальные в прежнем порядке.
+  List<ChatPreview> get _shown => [
+    for (final pinned in [true, false])
+      for (final c in _chats)
+        if (c.pinned == pinned && (_filter != 1 || c.unread > 0) && (_filter != 2 || c.group)) c,
+  ];
+
+  void _put(ChatPreview old, ChatPreview neu) => setState(() => _chats[_chats.indexOf(old)] = neu);
+
+  void _remove(ChatPreview c) {
+    final i = _chats.indexOf(c), p = context.pal;
+    setState(() => _chats.removeAt(i));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('Чат «${c.name}» удалён', style: TextStyle(color: p.bg)),
+        backgroundColor: p.text,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        action: SnackBarAction(label: 'Вернуть', textColor: p.bg, onPressed: () => setState(() => _chats.insert(i, c))),
+      ));
+  }
+
+  /// Вправо — прочитать и закрепить, влево — звук и удаление.
+  Widget _row(ChatPreview c, bool last) {
+    final p = context.pal;
+    return _SwipeRow(
+      key: ValueKey(c.name),
+      start: [
+        (
+          icon: Ic.read,
+          label: c.unread > 0 ? 'Прочитать' : 'Не прочитано',
+          bg: p.acc,
+          fg: p.onAcc,
+          onTap: () => _put(c, c.copyWith(unread: c.unread > 0 ? 0 : 1, mention: false)),
+        ),
+        (icon: Ic.pin, label: c.pinned ? 'Открепить' : 'Закрепить', bg: p.line2, fg: p.text, onTap: () => _put(c, c.copyWith(pinned: !c.pinned))),
+      ],
+      end: [
+        (icon: Ic.mute, label: c.muted ? 'Со звуком' : 'Без звука', bg: p.line2, fg: p.text, onTap: () => _put(c, c.copyWith(muted: !c.muted))),
+        (icon: Ic.trash, label: 'Удалить', bg: p.text, fg: p.bg, onTap: () => _remove(c)),
+      ],
+      child: _ChatRow(c, last: last),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, unread = demoChats.where((c) => c.unread > 0).length;
+    final p = context.pal, unread = _chats.where((c) => c.unread > 0).length, shown = _shown;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -123,8 +176,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: ListView.builder(
                       key: ValueKey(_filter),
                       padding: const EdgeInsets.only(bottom: 110),
-                      itemCount: _shown.length,
-                      itemBuilder: (_, i) => _ChatRow(_shown[i], last: i == _shown.length - 1),
+                      itemCount: shown.length,
+                      itemBuilder: (_, i) => _row(shown[i], i == shown.length - 1),
                     ),
                   ),
                 ),
@@ -318,6 +371,103 @@ class _ChatRow extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+typedef _Act = ({String icon, String label, Color bg, Color fg, VoidCallback onTap});
+
+/// Строка, которая сдвигается и открывает кнопки по краям. Отпущенная — встаёт открытой или закрытой.
+class _SwipeRow extends StatefulWidget {
+  const _SwipeRow({super.key, required this.start, required this.end, required this.child});
+
+  final List<_Act> start, end;
+  final Widget child;
+
+  @override
+  State<_SwipeRow> createState() => _SwipeRowState();
+}
+
+class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixin {
+  static const _w = 78.0;
+  double _dx = 0, _from = 0, _to = 0;
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 300))
+    ..addListener(() => setState(() => _dx = _from + (_to - _from) * Motion.screen.transform(_c.value)));
+
+  void _settle(double to) {
+    _from = _dx;
+    _to = to;
+    _c.forward(from: 0);
+  }
+
+  void _release(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0, open = (_dx > 0 ? widget.start : widget.end).length * _w * _dx.sign;
+    final keep = _dx.sign * v > 300 || (_dx.sign * v > -300 && _dx.abs() > open.abs() / 2);
+    _settle(keep ? open : 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Widget _button(_Act a) => SizedBox(
+    width: _w,
+    child: Material(
+      color: a.bg,
+      child: InkWell(
+        onTap: () {
+          _settle(0);
+          a.onTap();
+        },
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon24(a.icon, size: 22, color: a.fg),
+            const SizedBox(height: 4),
+            Text(a.label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: a.fg)),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return GestureDetector(
+      onHorizontalDragStart: (_) => _c.stop(),
+      onHorizontalDragUpdate: (d) => setState(() => _dx = (_dx + d.primaryDelta!).clamp(-widget.end.length * _w, widget.start.length * _w)),
+      onHorizontalDragEnd: _release,
+      child: ClipRect(
+        child: Stack(
+          children: [
+            // Кнопки видны только с той стороны, куда сдвинута строка.
+            if (_dx != 0)
+              Positioned.fill(
+                child: Row(
+                  mainAxisAlignment: _dx > 0 ? MainAxisAlignment.start : MainAxisAlignment.end,
+                  children: [for (final a in _dx > 0 ? widget.start : widget.end) _button(a)],
+                ),
+              ),
+            Transform.translate(
+              offset: Offset(_dx, 0),
+              child: ColoredBox(
+                color: p.bg,
+                // Открытая строка по нажатию закрывается, а не открывает чат.
+                child: _dx == 0
+                    ? widget.child
+                    : GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _settle(0),
+                        child: AbsorbPointer(child: widget.child),
+                      ),
+              ),
+            ),
+          ],
         ),
       ),
     );

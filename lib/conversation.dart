@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'home.dart';
 import 'icons.dart';
+import 'message_menu.dart';
 import 'theme.dart';
 
 class Msg {
@@ -56,6 +57,69 @@ class _ConversationScreenState extends State<ConversationScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   Msg? _reply;
+  final _reactions = <Msg, String>{};
+  late String? _pin = widget.chat.group ? 'сбор в 20:00 на Лесной, 14' : null;
+
+  /// Долгое нажатие или правая кнопка мыши: меню над размытой лентой.
+  Future<void> _menu(BuildContext bubbleContext, Msg m, Widget bubble) async {
+    HapticFeedback.mediumImpact();
+    final box = bubbleContext.findRenderObject()! as RenderBox;
+    final pick = await Navigator.of(context).push(messageMenuRoute(
+      rect: box.localToGlobal(Offset.zero) & box.size,
+      bubble: bubble,
+      out: m.out,
+      inset: widget.chat.group ? 40 : 0,
+      pinned: _pin == m.text,
+      reaction: _reactions[m],
+    ));
+    if (pick == null || !mounted) return;
+    switch (pick) {
+      case 'reply':
+        _replyTo(m);
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: m.text));
+        if (mounted) _toast('Скопировано');
+      case 'pin':
+        setState(() => _pin = _pin == m.text ? null : m.text);
+      case 'delete':
+        _delete(m);
+      default:
+        setState(() => _reactions[m] == pick ? _reactions.remove(m) : _reactions[m] = pick);
+    }
+  }
+
+  void _toast(String text) {
+    final p = context.pal;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(text, textAlign: TextAlign.center, style: TextStyle(color: p.bg, fontWeight: FontWeight.w500)),
+        backgroundColor: p.text,
+        behavior: SnackBarBehavior.floating,
+        shape: const StadiumBorder(),
+        margin: EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width / 2 - 80, 0, MediaQuery.sizeOf(context).width / 2 - 80, 84),
+        duration: const Duration(milliseconds: 1400),
+      ));
+  }
+
+  void _delete(Msg m) {
+    final i = _msgs.indexOf(m), fromNewest = _msgs.length - 1 - i, group = widget.chat.group;
+    _msgs.removeAt(i);
+    _reactions.remove(m);
+    if (_reply == m) _reply = null;
+    _list.currentState!.removeItem(
+      fromNewest,
+      (_, a) => SizeTransition(
+        sizeFactor: CurvedAnimation(parent: a, curve: Motion.screen),
+        child: FadeTransition(
+          opacity: a,
+          child: Padding(padding: const EdgeInsets.only(top: 3), child: _Bubble(m, group: group, runStart: false, runEnd: true, quoteFrom: m.reply == null ? null : _who(m.reply!))),
+        ),
+      ),
+      duration: const Duration(milliseconds: 320),
+    );
+    setState(() {});
+  }
 
   String _who(Msg m) => m.out
       ? 'Вы'
@@ -159,8 +223,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 ],
               ),
             ),
-            if (c.group)
-              Container(
+            AnimatedSize(
+              duration: const Duration(milliseconds: 260),
+              curve: Motion.screen,
+              alignment: Alignment.topCenter,
+              child: _pin == null
+                  ? const SizedBox(width: double.infinity)
+                  : Container(
                 height: 44,
                 padding: const EdgeInsets.only(left: 16, right: 4),
                 decoration: BoxDecoration(
@@ -176,13 +245,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text.rich(
-                        const TextSpan(
+                        TextSpan(
                           children: [
-                            TextSpan(
+                            const TextSpan(
                               text: 'Закреплено: ',
                               style: TextStyle(fontWeight: FontWeight.w600),
                             ),
-                            TextSpan(text: 'сбор в 20:00 на Лесной, 14'),
+                            TextSpan(text: _pin),
                           ],
                         ),
                         maxLines: 1,
@@ -192,12 +261,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     ),
                     IconButton(
                       tooltip: 'Открепить',
-                      onPressed: () {},
+                      onPressed: () => setState(() => _pin = null),
                       icon: Icon24(Ic.close, size: 20, color: p.text2),
                     ),
                   ],
                 ),
               ),
+            ),
             // Лента: новые сообщения снизу
             Expanded(
               child: AnimatedList(
@@ -210,7 +280,23 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   final runEnd = newer == null || newer.author != m.author, runStart = older == null || older.author != m.author;
                   final bubble = _SwipeReply(
                     onReply: () => _replyTo(m),
-                    child: _Bubble(m, group: c.group, runStart: runStart, runEnd: runEnd, quoteFrom: m.reply == null ? null : _who(m.reply!)),
+                    child: Builder(
+                      builder: (bubbleContext) {
+                        final b = _Bubble(
+                          m,
+                          group: c.group,
+                          runStart: runStart,
+                          runEnd: runEnd,
+                          quoteFrom: m.reply == null ? null : _who(m.reply!),
+                          reaction: _reactions[m],
+                        );
+                        return GestureDetector(
+                          onLongPress: () => _menu(bubbleContext, m, b),
+                          onSecondaryTap: () => _menu(bubbleContext, m, b),
+                          child: b,
+                        );
+                      },
+                    ),
                   );
                   final item = Column(
                     children: [
@@ -494,11 +580,11 @@ class _SwipeReplyState extends State<_SwipeReply> with SingleTickerProviderState
 
 /// Пузырь-«галька»: углы 20, у последнего в серии — «угол голоса» 5 со стороны автора.
 class _Bubble extends StatelessWidget {
-  const _Bubble(this.m, {required this.group, required this.runStart, required this.runEnd, this.quoteFrom});
+  const _Bubble(this.m, {required this.group, required this.runStart, required this.runEnd, this.quoteFrom, this.reaction});
 
   final Msg m;
   final bool group, runStart, runEnd;
-  final String? quoteFrom;
+  final String? quoteFrom, reaction;
 
   @override
   Widget build(BuildContext context) {
@@ -553,6 +639,24 @@ class _Bubble extends StatelessWidget {
               Positioned(right: 0, bottom: 0, child: metaRow),
             ],
           ),
+          // Реакция выскакивает под текстом.
+          if (reaction != null)
+            TweenAnimationBuilder<double>(
+              key: ValueKey(reaction),
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 420),
+              curve: Motion.pop,
+              builder: (_, s, child) => Transform.scale(scale: s, alignment: Alignment.centerLeft, child: child),
+              child: Container(
+                margin: const EdgeInsets.only(top: 5, bottom: 1),
+                padding: const EdgeInsets.fromLTRB(7, 2, 9, 2),
+                decoration: BoxDecoration(color: (out ? p.onAcc : p.text).withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
+                child: Text.rich(
+                  TextSpan(children: [TextSpan(text: reaction, style: const TextStyle(fontSize: 15)), const TextSpan(text: ' 1')]),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: meta),
+                ),
+              ),
+            ),
         ],
       ),
     );
