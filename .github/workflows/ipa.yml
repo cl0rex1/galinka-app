@@ -1,0 +1,45 @@
+# Сборка для AltStore: каждый пуш в dev кладёт свежий Galinka.ipa в предрелиз «dev-build».
+# Это не выпуск версии: номер не меняется, тег один и тот же и указывает на последнюю сборку dev.
+name: iPhone build
+
+on:
+  push:
+    branches: [dev]
+    paths: [lib/**, ios/**, assets/**, pubspec.yaml, pubspec.lock, .github/workflows/ipa.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: ipa
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      # Без подписи: AltStore подписывает приложение Apple ID владельца при установке.
+      - name: Pack Galinka.ipa
+        run: |
+          mkdir -p out/Payload
+          cp -r build/ios/iphoneos/Runner.app out/Payload/
+          cd out && zip -qr Galinka.ipa Payload
+      - name: Publish to dev-build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Сборка dev ${GITHUB_SHA::7}: $(git log -1 --format=%s). Скачай Galinka.ipa на айфоне и открой в AltStore."
+          git tag -f dev-build && git push -f origin dev-build
+          gh release view dev-build >/dev/null 2>&1 || gh release create dev-build --prerelease --title "Сборка dev" --notes "$notes"
+          gh release edit dev-build --notes "$notes"
+          gh release upload dev-build out/Galinka.ipa --clobber
