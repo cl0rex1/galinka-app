@@ -1,8 +1,9 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:photo_manager/photo_manager.dart';
 
 import 'appearance.dart';
 import 'icons.dart';
@@ -22,7 +23,7 @@ String formatSize(int bytes) {
   return '${mb < 10 ? mb.toStringAsFixed(1).replaceAll('.', ',') : mb.round()} МБ';
 }
 
-// ponytail: «недавние снимки» в шторке — нарисованные градиенты; настоящие берутся кнопкой «С устройства» (системный выбор файлов).
+// На iPhone и Android шторка показывает настоящую галерею; в вебе и на компьютере — нарисованные градиенты и кнопку «С устройства».
 const _gradients = [
   [0xFFFFB199, 0xFFFF0844], [0xFF84FAB0, 0xFF8FD3F4], [0xFFA18CD1, 0xFFFBC2EB], [0xFFF6D365, 0xFFFDA085], //
   [0xFF30CFD0, 0xFF330867], [0xFF5EE7DF, 0xFFB490CA], [0xFFD4FC79, 0xFF96E6A1], [0xFF0F2027, 0xFF2C5364],
@@ -145,9 +146,49 @@ class _Attach extends StatefulWidget {
   State<_Attach> createState() => _AttachState();
 }
 
+/// Галерея телефона есть только на iOS и Android.
+bool get _phone => !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
+
 class _AttachState extends State<_Attach> {
   int _tab = 0;
-  final _picked = <int>[];
+
+  /// Снимки в сетке: номера заглушек или фото из галереи телефона.
+  List<Object> _items = _phone ? const [] : List.generate(24, (i) => i);
+  final _picked = <Object>[];
+
+  /// Галерея телефона: null — ещё спрашиваем, false — доступа нет.
+  bool? _access = _phone ? null : true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_phone) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final state = await PhotoManager.requestPermissionExtend();
+      if (!state.hasAccess) return mounted ? setState(() => _access = false) : null;
+      final all = await PhotoManager.getAssetPathList(onlyAll: true, type: RequestType.image);
+      final assets = all.isEmpty ? <AssetEntity>[] : await all.first.getAssetListRange(start: 0, end: 90);
+      if (!mounted) return;
+      setState(() {
+        _access = true;
+        _items = assets;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _access = false);
+    }
+  }
+
+  /// Выбранное — в байты: фото из галереи уходят JPEG до 1440 px (HEIC так тоже читается).
+  Future<void> _sendPicked() async {
+    final photos = <Object>[
+      for (final s in _picked)
+        if (s is AssetEntity) ?await s.thumbnailDataWithSize(const ThumbnailSize.square(1440), quality: 88) else s,
+    ];
+    if (mounted && photos.isNotEmpty) Navigator.of(context).pop<Attachment>((photos: photos, file: null));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -175,7 +216,7 @@ class _AttachState extends State<_Attach> {
                 child: Pill(
                   'Отправить ${_picked.length}',
                   primary: true,
-                  onTap: () => Navigator.of(context).pop<Attachment>((photos: [..._picked], file: null)),
+                  onTap: _sendPicked,
                 ),
               )
             : const SizedBox(width: double.infinity),
@@ -200,8 +241,24 @@ class _AttachState extends State<_Attach> {
         key: const ValueKey('gallery'),
         padding: const EdgeInsets.symmetric(horizontal: 2),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
-        itemCount: 25,
+        itemCount: _items.length + (_access == false ? 2 : 1),
         itemBuilder: (_, cell) {
+          if (cell == 1 && _access == false) {
+            return Material(
+              color: p.bubbleIn,
+              child: InkWell(
+                onTap: PhotoManager.openSetting,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon24(Ic.lock, color: p.acc),
+                    const SizedBox(height: 6),
+                    Text('Открыть доступ к фото', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.text)),
+                  ]),
+                ),
+              ),
+            );
+          }
           if (cell == 0) {
             return Material(
               color: p.bubbleIn,
@@ -215,20 +272,20 @@ class _AttachState extends State<_Attach> {
               ),
             );
           }
-          final i = cell - 1;
-          final n = _picked.indexOf(i) + 1;
+          final i = cell - 1, item = _items[i];
+          final n = _picked.indexOf(item) + 1;
           return Semantics(
             button: true,
             selected: n > 0,
             label: 'Снимок ${i + 1}',
             child: GestureDetector(
-              onTap: () => setState(() => n > 0 ? _picked.remove(i) : _picked.add(i)),
+              onTap: () => setState(() => n > 0 ? _picked.remove(item) : _picked.add(item)),
               child: Stack(fit: StackFit.expand, children: [
                 AnimatedScale(
                   scale: n > 0 ? .88 : 1,
                   duration: const Duration(milliseconds: 260),
                   curve: Motion.pop,
-                  child: ClipRRect(borderRadius: BorderRadius.circular(n > 0 ? 10 : 0), child: Photo(i)),
+                  child: ClipRRect(borderRadius: BorderRadius.circular(n > 0 ? 10 : 0), child: item is AssetEntity ? _Thumb(item) : Photo(item)),
                 ),
                 // Номер выбора — порядок, в котором снимки уйдут.
                 Positioned(
@@ -281,4 +338,24 @@ class _AttachState extends State<_Attach> {
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9), child: Align(alignment: Alignment.centerLeft, child: FileBody(f, out: false))),
           ),
       ]);
+}
+
+/// Превью снимка из галереи телефона.
+class _Thumb extends StatefulWidget {
+  const _Thumb(this.asset);
+
+  final AssetEntity asset;
+
+  @override
+  State<_Thumb> createState() => _ThumbState();
+}
+
+class _ThumbState extends State<_Thumb> {
+  late final _bytes = widget.asset.thumbnailDataWithSize(const ThumbnailSize.square(300));
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: _bytes,
+        builder: (_, s) => s.data == null ? ColoredBox(color: context.pal.bubbleIn) : Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true),
+      );
 }

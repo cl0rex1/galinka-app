@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -117,9 +119,26 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _input.value = TextEditingValue(text: cut + v.text.substring(s.end), selection: TextSelection.collapsed(offset: cut.length));
   }
 
+  /// Высота клавиатуры: панель эмодзи встаёт ровно на её место. До первого показа клавиатуры — примерная.
+  double _kb = 300;
+
+  /// Панель ещё держит место, пока поднимается клавиатура, — поле не прыгает вниз и обратно.
+  Timer? _handover;
+
+  void _showKeyboard() {
+    if (!_emoji) return;
+    _handover?.cancel();
+    _handover = Timer(const Duration(milliseconds: 450), () => mounted ? setState(() {}) : null);
+    setState(() => _emoji = false);
+  }
+
   void _toggleEmoji() {
-    setState(() => _emoji = !_emoji);
-    _emoji ? _focus.unfocus() : _focus.requestFocus();
+    if (_emoji) return _showKeyboard();
+    _handover?.cancel();
+    setState(() => _emoji = true);
+    // Поле остаётся в фокусе с курсором, но только для чтения — системная клавиатура уходит.
+    // В вебе смена readOnly роняет движок при включённых спецвозможностях, там просто снимаем фокус.
+    kIsWeb ? _focus.unfocus() : _focus.requestFocus();
   }
 
   // Запись голосового.
@@ -131,22 +150,36 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Future<bool>? _starting;
   Timer? _tick;
 
+  /// Включить микрофон, если ещё не включён. Без доступа — свернуть запись и сказать почему.
+  Future<bool> _mic() => _starting ??= _recorder.start().then((ok) {
+        if (!ok && mounted) {
+          _starting = null;
+          if (_rec) {
+            _tick?.cancel();
+            _clock.stop();
+            setState(() => _rec = false);
+          }
+          _toast('Нет доступа к микрофону');
+        }
+        return ok;
+      });
+
+  /// Палец ушёл раньше, чем началась запись: заранее включённый микрофон выключается.
+  void _micOff() {
+    if (_rec || _starting == null) return;
+    final s = _starting!;
+    _starting = null;
+    s.then((ok) => ok ? _recorder.cancel() : null);
+  }
+
   void _recStart() {
+    if (_rec) return;
     HapticFeedback.mediumImpact();
     _wave.clear();
     _clock
       ..reset()
       ..start();
-    // Полоса записи появляется сразу, микрофон включается следом; нет доступа — запись сворачивается.
-    _starting = _recorder.start().then((ok) {
-      if (!ok && mounted) {
-        _tick?.cancel();
-        _clock.stop();
-        setState(() => _rec = false);
-        _toast('Нет доступа к микрофону');
-      }
-      return ok;
-    });
+    _mic();
     _tick = Timer.periodic(const Duration(milliseconds: 80), (_) => setState(() => _wave.add(_recorder.level)));
     setState(() {
       _rec = true;
@@ -172,8 +205,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _tick?.cancel();
     _clock.stop();
     final ms = _clock.elapsedMilliseconds, wave = compressWave(_wave);
-    setState(() => _rec = false);
-    if (!(await _starting ?? false)) return;
+    setState(() => _rec = _locked = false);
+    final started = _starting;
+    _starting = null;
+    if (!(await started ?? false)) return;
     if (!send || ms < 1000) {
       await _recorder.cancel();
       if (send && mounted) _toast('Слишком коротко');
@@ -278,6 +313,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   @override
   void dispose() {
     _tick?.cancel();
+    _handover?.cancel();
     _recorder.dispose();
     _input.dispose();
     _focus.dispose();
@@ -561,11 +597,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 child: TextField(
                                   controller: _input,
                                   focusNode: _focus,
+                                  readOnly: _emoji && !kIsWeb,
+                                  showCursor: true,
                                   minLines: 1,
                                   maxLines: 5,
                                   textInputAction: TextInputAction.send,
                                   onSubmitted: (_) => _send(),
-                                  onTap: () => setState(() => _emoji = false),
+                                  onTap: _showKeyboard,
                                   style: TextStyle(fontSize: 15, color: p.text),
                                   cursorColor: p.text,
                                   decoration: InputDecoration.collapsed(
@@ -596,6 +634,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         level: _wave.isEmpty ? 0 : _wave.last,
                         onSend: () => _rec ? _recStop(send: true) : _send(),
                         onTapMic: () => _toast('Удерживайте, чтобы записать'),
+                        onDown: () => _mic(),
+                        onUp: _micOff,
                         onStart: _recStart,
                         onMove: _recMove,
                         onEnd: () {
@@ -604,14 +644,33 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       ),
                     ],
                   ),
-                  // Эмодзи выезжают на месте клавиатуры.
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 260),
-                    curve: Motion.screen,
-                    child: _emoji && !_rec
-                        ? EmojiPanel(recent: _recent, onPick: _insert, onBackspace: _backspace)
-                        : const SizedBox(width: double.infinity),
-                  ),
+                  // Эмодзи встают на место клавиатуры: пока одна уезжает, другая занимает её высоту.
+                  Builder(builder: (_) {
+                    final mq = MediaQuery.of(context), inset = mq.viewInsets.bottom;
+                    if (inset > _kb) _kb = inset;
+                    final keep = _emoji || (_handover?.isActive ?? false);
+                    final area = keep && !_rec ? math.max(0.0, _kb - inset - mq.padding.bottom) : 0.0;
+                    final h = _kb - mq.viewPadding.bottom;
+                    return AnimatedSize(
+                      // Клавиатура сама задаёт ход; без неё панель выезжает анимацией.
+                      duration: inset > 0 || keep && !_emoji ? Duration.zero : const Duration(milliseconds: 260),
+                      curve: Motion.screen,
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: area,
+                        child: area == 0
+                            ? null
+                            : ClipRect(
+                                child: OverflowBox(
+                                  alignment: Alignment.topCenter,
+                                  minHeight: h,
+                                  maxHeight: h,
+                                  child: EmojiPanel(recent: _recent, onPick: _insert, onBackspace: _backspace),
+                                ),
+                              ),
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),

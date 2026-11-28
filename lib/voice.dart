@@ -223,6 +223,8 @@ class MicButton extends StatelessWidget {
     required this.onStart,
     required this.onMove,
     required this.onEnd,
+    this.onDown,
+    this.onUp,
   });
 
   final bool hasText, recording, locked;
@@ -230,6 +232,9 @@ class MicButton extends StatelessWidget {
   final double level;
   final VoidCallback onSend, onTapMic, onStart, onEnd;
   final ValueChanged<Offset> onMove;
+
+  /// Палец лёг на микрофон / ушёл, не дотянув до записи: микрофон включается заранее, чтобы не съесть начало фразы.
+  final VoidCallback? onDown, onUp;
 
   static const cancelAt = 120.0, lockAt = 90.0;
 
@@ -243,10 +248,13 @@ class MicButton extends StatelessWidget {
           TapGestureRecognizer.new,
           (r) => r.onTap = arrow ? onSend : onTapMic,
         ),
-        if (!hasText)
+        // В закреплённой записи кнопка — только «Отправить»: долгое нажатие на неё начинало новую запись и стирало эту.
+        if (!hasText && !locked)
           LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
             () => LongPressGestureRecognizer(duration: const Duration(milliseconds: 180)),
             (r) => r
+              ..onLongPressDown = ((_) => onDown?.call())
+              ..onLongPressCancel = onUp
               ..onLongPressStart = ((_) => onStart())
               ..onLongPressMoveUpdate = ((d) => onMove(d.offsetFromOrigin))
               ..onLongPressEnd = ((_) => onEnd()),
