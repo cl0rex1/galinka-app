@@ -1,12 +1,11 @@
-# Альфа-сборки для AltStore: каждый пуш в dev выпускает «Galinka <версия> alpha <номер>».
+# Альфа-сборки для AltStore: «Galinka <версия> alpha <номер>» из dev.
+# Выпускается вручную, когда правки набраны: Actions → iPhone alpha → Run workflow
+# (или `gh workflow run ipa.yml --ref dev`).
 # Версия берётся из pubspec.yaml и в репозитории не меняется; номер сборки — номер запуска.
 # Источник AltStore: https://github.com/cl0rex1/galinka-app/releases/latest/download/altstore.json
 name: iPhone alpha
 
 on:
-  push:
-    branches: [dev]
-    paths: [lib/**, ios/**, assets/**, pubspec.yaml, pubspec.lock, .github/workflows/ipa.yml]
   workflow_dispatch:
 
 concurrency:

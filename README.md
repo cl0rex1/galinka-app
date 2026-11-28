@@ -9,7 +9,7 @@
 
 ## Альфа на iPhone через AltStore
 
-Каждый пуш в `dev` собирает альфу «Galinka <версия> alpha <номер>» в [релизах](https://github.com/cl0rex1/galinka-app/releases).
+Правки копятся в `dev`, а альфа «Galinka <версия> alpha <номер>» выпускается одной обновой вручную: Actions → iPhone alpha → Run workflow. Сборки лежат в [релизах](https://github.com/cl0rex1/galinka-app/releases).
 В AltStore: «Обзор» → «Источники» → «+» и ссылка
 
     https://github.com/cl0rex1/galinka-app/releases/latest/download/altstore.json
