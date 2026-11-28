@@ -7,6 +7,15 @@
 - `dev` — разработка.
 - `production` — выпущенная версия.
 
+## Альфа на iPhone через AltStore
+
+Каждый пуш в `dev` собирает альфу «Galinka <версия> alpha <номер>» в [релизах](https://github.com/cl0rex1/galinka-app/releases).
+В AltStore: «Обзор» → «Источники» → «+» и ссылка
+
+    https://github.com/cl0rex1/galinka-app/releases/latest/download/altstore.json
+
+Дальше AltStore сам сообщает о новых альфах и обновляет приложение.
+
 ## Запуск
 
 - Веб на Windows: дважды нажать `galinka-8766.cmd`, откроется http://localhost:8766.

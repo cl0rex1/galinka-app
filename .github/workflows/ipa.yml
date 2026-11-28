@@ -1,6 +1,7 @@
-# Сборка для AltStore: каждый пуш в dev кладёт свежий Galinka.ipa в предрелиз «dev-build».
-# Это не выпуск версии: номер не меняется, тег один и тот же и указывает на последнюю сборку dev.
-name: iPhone build
+# Альфа-сборки для AltStore: каждый пуш в dev выпускает «Galinka <версия> alpha <номер>».
+# Версия берётся из pubspec.yaml и в репозитории не меняется; номер сборки — номер запуска.
+# Источник AltStore: https://github.com/cl0rex1/galinka-app/releases/latest/download/altstore.json
+name: iPhone alpha
 
 on:
   push:
@@ -27,19 +28,51 @@ jobs:
           flutter-version: 3.50.1
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
+      - name: Build
+        run: |
+          version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          flutter build ios --release --no-codesign --build-number="$GITHUB_RUN_NUMBER"
       # Без подписи: AltStore подписывает приложение Apple ID владельца при установке.
       - name: Pack Galinka.ipa
         run: |
           mkdir -p out/Payload
           cp -r build/ios/iphoneos/Runner.app out/Payload/
           cd out && zip -qr Galinka.ipa Payload
-      - name: Publish to dev-build
+      - name: AltStore source
+        run: |
+          repo="https://github.com/$GITHUB_REPOSITORY"
+          export TAG="v$VERSION-alpha.$BUILD"
+          export URL="$repo/releases/download/$TAG/Galinka.ipa"
+          export ICON="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/dev/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png"
+          export SIZE=$(stat -f%z out/Galinka.ipa)
+          export DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          export NOTES="alpha $BUILD: $(git log -1 --format=%s)"
+          python3 - <<'EOF'
+          import json, os
+          e = os.environ
+          plist = 'ios/Runner/Info.plist'
+          import plistlib
+          info = plistlib.load(open(plist, 'rb'))
+          privacy = {k: v for k, v in info.items() if k.startswith('NS') and k.endswith('UsageDescription')}
+          version = {'version': e['VERSION'], 'buildVersion': e['BUILD'], 'date': e['DATE'], 'localizedDescription': e['NOTES'],
+                     'downloadURL': e['URL'], 'size': int(e['SIZE']), 'minOSVersion': '15.0'}
+          app = {'name': 'Galinka', 'bundleIdentifier': 'me.quiby.galinka.messenger', 'developerName': 'cl0rex1',
+                 'subtitle': 'Мессенджер, альфа', 'localizedDescription': 'Альфа-сборки Galinka из ветки dev.',
+                 'iconURL': e['ICON'], 'tintColor': '#000000', 'versions': [version],
+                 'appPermissions': {'entitlements': [], 'privacy': privacy},
+                 # старые версии AltStore читают эти поля
+                 'version': e['VERSION'], 'versionDate': e['DATE'], 'versionDescription': e['NOTES'], 'downloadURL': e['URL'], 'size': int(e['SIZE'])}
+          json.dump({'name': 'Galinka', 'identifier': 'me.quiby.galinka.source', 'apps': [app], 'news': []},
+                    open('out/altstore.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+          EOF
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      # Каждая альфа — свой релиз; «последний» релиз всегда несёт свежий altstore.json.
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Сборка dev ${GITHUB_SHA::7}: $(git log -1 --format=%s). Скачай Galinka.ipa на айфоне и открой в AltStore."
-          git tag -f dev-build && git push -f origin dev-build
-          gh release view dev-build >/dev/null 2>&1 || gh release create dev-build --prerelease --title "Сборка dev" --notes "$notes"
-          gh release edit dev-build --notes "$notes"
-          gh release upload dev-build out/Galinka.ipa --clobber
+          gh release create "$TAG" out/Galinka.ipa out/altstore.json --target "$GITHUB_SHA" --latest \
+            --title "Galinka $VERSION alpha $BUILD" \
+            --notes "$(git log -1 --format=%s). Установка: добавь в AltStore источник https://github.com/$GITHUB_REPOSITORY/releases/latest/download/altstore.json"
