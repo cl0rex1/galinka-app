@@ -640,16 +640,17 @@ class SlideRoute<T> extends PageRoute<T> {
   @override
   bool get maintainState => true;
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 340);
+  Duration get transitionDuration => const Duration(milliseconds: 320);
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 300);
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 260);
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) => page;
 
   /// Пока палец ведёт экран, движение линейное: экран идёт ровно за пальцем.
-  static Animation<Offset> _slide(BuildContext context, Animation<double> a, Offset from, Offset to) =>
-      Tween(begin: from, end: to).animate(Navigator.of(context).userGestureInProgress ? a : CurvedAnimation(parent: a, curve: Motion.screen));
+  /// Назад кривая отражена: экран сразу уходит быстро, а не стоит первую треть перехода.
+  static Animation<Offset> _slide(BuildContext context, Animation<double> a, Offset from, Offset to) => Tween(begin: from, end: to).animate(
+      Navigator.of(context).userGestureInProgress ? a : CurvedAnimation(parent: a, curve: Motion.slide, reverseCurve: Motion.slide.flipped));
 
   /// Отступ нижнего экрана. Отдаётся и ему самому, какой бы переход у него ни был.
   static Widget _under(BuildContext context, Animation<double> _, Animation<double> secondary, bool _, Widget? child) =>

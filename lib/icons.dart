@@ -7,6 +7,7 @@ abstract final class Ic {
 
   static final search = '${_circle(11, 11, 6.5)}M20 20l-4.2-4.2'; // после Z относительный m считался бы от начала круга
   static const pen = 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Zm9.5-13.5 4 4';
+  static const plus = 'M12 5v14M5 12h14';
   static const pin = 'M9 4h6l-1 6 4 3v2H6v-2l4-3-1-6ZM12 15v5';
   static const bookmark = 'M6.5 4h11v16L12 16l-5.5 4V4Z';
   static const mute = 'M15 8.5V5l-5 4H6v6h4l5 4v-4.5M19 9l-4 6m0-6 4 6';

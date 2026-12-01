@@ -16,9 +16,14 @@ import 'theme.dart';
 import 'voice.dart';
 
 class Msg {
-  const Msg(this.text, this.time, {this.author, this.read = false, this.reply, this.wave, this.seconds = 0, this.photos, this.file, this.audio});
+  const Msg(this.text, this.time,
+      {this.author, this.read = false, this.reply, this.wave, this.seconds = 0, this.photos, this.file, this.audio, this.edited = false});
 
   final String text, time;
+  final bool edited;
+
+  /// То же сообщение с новым текстом и пометкой «изм.».
+  Msg withText(String t) => Msg(t, time, author: author, read: read, reply: reply, photos: photos, file: file, edited: true);
 
   /// null — своё сообщение.
   final String? author;
@@ -96,6 +101,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   Msg? _reply;
+
+  /// Какое сообщение сейчас правится; его текст стоит в поле ввода.
+  Msg? _editing;
+
+  /// Пузырь, над которым открыто меню: в ленте он прячется, чтобы под размытием не было двойника.
+  Msg? _menuFor;
   final _reactions = <Msg, String>{};
   bool _emoji = false;
   final _recent = <String>[];
@@ -235,15 +246,22 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Future<void> _menu(BuildContext bubbleContext, Msg m, Widget bubble) async {
     HapticFeedback.mediumImpact();
     final box = bubbleContext.findRenderObject()! as RenderBox;
-    final pick = await Navigator.of(context).push(messageMenuRoute(
+    final route = messageMenuRoute(
       rect: box.localToGlobal(Offset.zero) & box.size,
       bubble: bubble,
       out: m.out,
       inset: widget.chat.group ? 40 : 0,
       pinned: _pin == m.preview,
+      info: [m.time, if (m.out) m.read ? 'прочитано' : 'доставлено', if (m.edited) 'изменено']
+          .join(' · '),
       copy: m.text.isNotEmpty,
+      edit: m.out && m.text.isNotEmpty,
       reaction: _reactions[m],
-    ));
+    );
+    setState(() => _menuFor = m);
+    // Пузырь возвращается в ленту, когда копия долетела обратно, а не в начале закрытия.
+    route.completed.then((_) => mounted && _menuFor == m ? setState(() => _menuFor = null) : null);
+    final pick = await Navigator.of(context).push(route);
     if (pick == null || !mounted) return;
     switch (pick) {
       case 'reply':
@@ -251,6 +269,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
       case 'copy':
         await Clipboard.setData(ClipboardData(text: m.text));
         if (mounted) _toast('Скопировано');
+      case 'edit':
+        _input.text = m.text;
+        _input.selection = TextSelection.collapsed(offset: m.text.length);
+        setState(() {
+          _editing = m;
+          _reply = null;
+        });
+        _focus.requestFocus();
+      case 'more':
+        final e = await _pickReaction();
+        if (e != null && mounted) setState(() => _reactions[m] == e ? _reactions.remove(m) : _reactions[m] = e);
       case 'pin':
         setState(() => _pin = _pin == m.preview ? null : m.preview);
       case 'delete':
@@ -259,6 +288,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
         setState(() => _reactions[m] == pick ? _reactions.remove(m) : _reactions[m] = pick);
     }
   }
+
+  Future<String?> _pickReaction() => showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: context.pal.surface,
+        showDragHandle: true,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        builder: (sheet) => SafeArea(
+          child: EmojiPanel(recent: _recent, onPick: (e) => Navigator.of(sheet).pop(e)),
+        ),
+      );
 
   void _toast(String text) {
     final p = context.pal;
@@ -279,6 +318,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _msgs.removeAt(i);
     _reactions.remove(m);
     if (_reply == m) _reply = null;
+    if (_editing == m) _stopEditing();
     _list.currentState!.removeItem(
       fromNewest,
       (_, a) => SizeTransition(
@@ -299,7 +339,26 @@ class _ConversationScreenState extends State<ConversationScreen> {
       ? m.author!
       : widget.chat.name;
 
+  void _stopEditing() {
+    _editing = null;
+    _input.clear();
+  }
+
+  /// Правка встаёт на место старого сообщения: реакции и закреп переходят к новому тексту.
+  void _saveEdit(String text) {
+    final old = _editing!, i = _msgs.indexOf(old);
+    _stopEditing();
+    if (i < 0 || text == old.text) return setState(() {});
+    final m = old.withText(text);
+    _msgs[i] = m;
+    final r = _reactions.remove(old);
+    if (r != null) _reactions[m] = r;
+    if (_pin == old.preview) _pin = m.preview;
+    setState(() {});
+  }
+
   void _replyTo(Msg m) {
+    if (_editing != null) _stopEditing();
     setState(() => _reply = m);
     _focus.requestFocus();
   }
@@ -323,6 +382,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _send() {
     final text = _input.text.trim();
     if (text.isEmpty) return;
+    if (_editing != null) return _saveEdit(text);
     _post(Msg(text, _now(), reply: _reply));
     _input.clear(); // поле очищается сразу: очередь не ждёт сети
     _focus.requestFocus();
@@ -495,7 +555,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         return GestureDetector(
                           onLongPress: () => _menu(bubbleContext, m, b),
                           onSecondaryTap: () => _menu(bubbleContext, m, b),
-                          child: b,
+                          child: Opacity(opacity: _menuFor == m ? 0 : 1, child: b),
                         );
                       },
                     ),
@@ -540,20 +600,22 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     duration: const Duration(milliseconds: 220),
                     curve: Motion.screen,
                     alignment: Alignment.bottomCenter,
-                    child: _reply == null
+                    child: _reply == null && _editing == null
                         ? const SizedBox(width: double.infinity)
                         : Padding(
                             padding: const EdgeInsets.only(left: 12, bottom: 6),
                             child: Row(
                               children: [
-                                Icon24(Ic.reply, size: 20, color: p.acc),
+                                Icon24(_editing != null ? Ic.pen : Ic.reply, size: 20, color: p.acc),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: _Quote(_who(_reply!), _reply!.preview, color: p.acc, textColor: p.text2),
+                                  child: _editing != null
+                                      ? _Quote('Изменение', _editing!.text, color: p.acc, textColor: p.text2)
+                                      : _Quote(_who(_reply!), _reply!.preview, color: p.acc, textColor: p.text2),
                                 ),
                                 IconButton(
-                                  tooltip: 'Не отвечать',
-                                  onPressed: () => setState(() => _reply = null),
+                                  tooltip: _editing != null ? 'Не изменять' : 'Не отвечать',
+                                  onPressed: () => setState(() => _editing != null ? _stopEditing() : _reply = null),
                                   icon: Icon24(Ic.close, size: 20, color: p.text2),
                                 ),
                               ],
@@ -837,6 +899,7 @@ class _Bubble extends StatelessWidget {
     final metaRow = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (m.edited) Text('изм. ', style: TextStyle(fontSize: 12, color: meta)),
         Text(m.time, style: TextStyle(fontSize: 12, color: meta)),
         if (out) ...[const SizedBox(width: 3), Icon24(m.read ? Ic.read : Ic.sent, size: 16, color: meta, stroke: 2)],
       ],
@@ -917,7 +980,7 @@ class _Bubble extends StatelessWidget {
                 TextSpan(
                   children: [
                     ..._spans(m.text, p, out),
-                    WidgetSpan(child: SizedBox(width: out ? 62 : 42, height: 12)),
+                    WidgetSpan(child: SizedBox(width: (out ? 62 : 42) + (m.edited ? 28 : 0), height: 12)),
                   ],
                 ),
                 style: TextStyle(fontSize: 15, height: 1.35, color: fg),

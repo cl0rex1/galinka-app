@@ -3,6 +3,9 @@ import 'package:flutter/widgets.dart';
 /// Кривые из motion в токенах.
 abstract final class Motion {
   static const screen = Cubic(.2, .8, .2, 1);
+
+  /// Сдвиг экрана: мягче [screen] на старте, чтобы первый кадр не прыгал на четверть ширины.
+  static const slide = Cubic(.3, .7, .1, 1);
   static const pop = Cubic(.34, 1.35, .64, 1);
   static const fly = Cubic(.55, 0, .25, 1);
   static const dive = Cubic(.7, 0, .84, 0);

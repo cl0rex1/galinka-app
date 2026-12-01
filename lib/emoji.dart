@@ -15,11 +15,13 @@ const _sets = <(String, String, List<String>)>[
 
 /// Панель эмодзи вместо клавиатуры: вкладки разделов сверху, недавние первыми, стереть — справа.
 class EmojiPanel extends StatefulWidget {
-  const EmojiPanel({super.key, required this.recent, required this.onPick, required this.onBackspace});
+  const EmojiPanel({super.key, required this.recent, required this.onPick, this.onBackspace});
 
   final List<String> recent;
   final ValueChanged<String> onPick;
-  final VoidCallback onBackspace;
+
+  /// Без него кнопки «Стереть» нет: панель выбирает реакцию, а не набирает текст.
+  final VoidCallback? onBackspace;
 
   @override
   State<EmojiPanel> createState() => _EmojiPanelState();
@@ -61,7 +63,7 @@ class _EmojiPanelState extends State<EmojiPanel> {
                     ),
               ]),
             ),
-            IconButton(tooltip: 'Стереть', onPressed: widget.onBackspace, icon: Icon24(Ic.backspace, color: p.text2)),
+            if (widget.onBackspace != null) IconButton(tooltip: 'Стереть', onPressed: widget.onBackspace, icon: Icon24(Ic.backspace, color: p.text2)),
           ]),
         ),
         Expanded(
