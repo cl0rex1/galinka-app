@@ -229,7 +229,8 @@ class MicButton extends StatelessWidget {
 
   final bool hasText, recording, locked;
   final Offset drag;
-  final double level;
+  /// Текущая громкость 0..1; читается каждый кадр.
+  final double Function() level;
   final VoidCallback onSend, onTapMic, onStart, onEnd;
   final ValueChanged<Offset> onMove;
 
@@ -349,7 +350,6 @@ class RecordBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal, fade = (1 + dragX / MicButton.cancelAt).clamp(0.0, 1.0);
-    final tail = wave.length > 40 ? wave.sublist(wave.length - 40) : wave;
     // Полоса записи въезжает справа, от кнопки.
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -372,12 +372,7 @@ class RecordBar extends StatelessWidget {
         Expanded(
           child: locked
               ? Row(children: [
-                  Expanded(
-                    child: CustomPaint(
-                      size: const Size.fromHeight(24),
-                      painter: WavePainter(tail, progress: 1, played: p.text2, rest: p.text2),
-                    ),
-                  ),
+                  Expanded(child: LiveWave(wave, color: p.text2)),
                   TextButton(
                     onPressed: onCancel,
                     style: TextButton.styleFrom(foregroundColor: p.text2, splashFactory: NoSplash.splashFactory),
@@ -404,6 +399,79 @@ class RecordBar extends StatelessWidget {
     ),
     );
   }
+}
+
+/// Волна идущей записи. Полоски едут влево каждый кадр, а не скачком на каждый замер,
+/// новая полоска вырастает из нуля. Список [wave] пополняется снаружи раз в [sample].
+class LiveWave extends StatefulWidget {
+  const LiveWave(this.wave, {super.key, required this.color});
+
+  final List<double> wave;
+  final Color color;
+  static const sample = Duration(milliseconds: 80);
+
+  @override
+  State<LiveWave> createState() => _LiveWaveState();
+}
+
+class _LiveWaveState extends State<LiveWave> with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  final _shift = ValueNotifier(0.0);
+  var _count = 0;
+  var _at = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker((now) {
+      if (widget.wave.length != _count) {
+        _count = widget.wave.length;
+        _at = now;
+      }
+      _shift.value = ((now - _at).inMicroseconds / LiveWave.sample.inMicroseconds).clamp(0.0, 1.0);
+    })..start();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _shift.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: CustomPaint(size: const Size.fromHeight(24), painter: _LivePainter(widget.wave, _shift, widget.color)),
+      );
+}
+
+class _LivePainter extends CustomPainter {
+  _LivePainter(this.wave, this.shift, this.color) : super(repaint: shift);
+
+  final List<double> wave;
+  final ValueNotifier<double> shift;
+  final Color color;
+  static const _step = 5.0, _w = 3.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (wave.isEmpty) return;
+    final f = shift.value, y = size.height / 2;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = _w
+      ..strokeCap = StrokeCap.round;
+    canvas.clipRect(Offset.zero & size);
+    // Самая новая полоска у правого края; пока ждём следующий замер, всё съезжает на долю шага.
+    for (var i = 0; i * _step < size.width + _step && i < wave.length; i++) {
+      final v = wave[wave.length - 1 - i] * (i == 0 ? f : 1);
+      final h = math.max(_w, v * size.height), x = size.width - _w / 2 - _step * (i - 1 + f);
+      canvas.drawLine(Offset(x, y - h / 2 + _w / 2), Offset(x, y + h / 2 - _w / 2), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LivePainter old) => old.wave != wave || old.color != color;
 }
 
 /// Блик бежит по тексту слева направо — как на «сдвиньте, чтобы разблокировать».
@@ -451,7 +519,7 @@ class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin 
 class RecordBlob extends StatefulWidget {
   const RecordBlob({super.key, required this.level, required this.color});
 
-  final double level;
+  final double Function() level;
   final Color color;
 
   @override
@@ -468,7 +536,7 @@ class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateM
     _ticker = createTicker((elapsed) {
       setState(() {
         _t = elapsed.inMicroseconds / 1e6;
-        _level += (widget.level - _level) * .18; // сглаживание: пятно не дёргается от каждого скачка
+        _level += (widget.level() - _level) * .18; // сглаживание: пятно не дёргается от каждого скачка
       });
     })..start();
   }

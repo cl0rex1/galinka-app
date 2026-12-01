@@ -191,7 +191,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
       ..reset()
       ..start();
     _mic();
-    _tick = Timer.periodic(const Duration(milliseconds: 80), (_) => setState(() => _wave.add(_recorder.level)));
+    // Волна и пятно сами перерисовываются каждый кадр; экран обновляется только ради секунд.
+    _tick = Timer.periodic(LiveWave.sample, (_) {
+      final s = _clock.elapsed.inSeconds;
+      _wave.add(_recorder.level);
+      if (s != (_clock.elapsed - LiveWave.sample).inSeconds) setState(() {});
+    });
     setState(() {
       _rec = true;
       _locked = false;
@@ -693,7 +698,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         recording: _rec,
                         locked: _locked,
                         drag: _drag,
-                        level: _wave.isEmpty ? 0 : _wave.last,
+                        level: () => _wave.isEmpty ? 0 : _wave.last,
                         onSend: () => _rec ? _recStop(send: true) : _send(),
                         onTapMic: () => _toast('Удерживайте, чтобы записать'),
                         onDown: () => _mic(),
