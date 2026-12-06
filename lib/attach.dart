@@ -302,7 +302,7 @@ class _AttachState extends State<_Attach> {
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon24(Ic.lock, color: p.acc),
+                    Icon24(_limited ? Ic.plus : Ic.lock, color: p.acc),
                     const SizedBox(height: 6),
                     Text(_limited ? 'Выбрать ещё фото' : 'Открыть доступ к фото', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.text)),
                   ]),
