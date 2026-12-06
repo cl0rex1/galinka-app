@@ -14,6 +14,10 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// Строка списка чатов. ponytail: демонстрационные данные, пока клиент не подключён к серверу.
+/// «1 участник», «3 участника», «14 участников».
+String participants(int n) =>
+    '$n участник${n % 10 == 1 && n % 100 != 11 ? '' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'а' : 'ов'}';
+
 class ChatPreview {
   const ChatPreview(
     this.name,

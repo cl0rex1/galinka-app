@@ -84,7 +84,15 @@ List<Msg> demoMessages(ChatPreview c) => c.fresh
 /// Что искать в чате: у «Пятницы» — вся демо-переписка, у остальных — последнее сообщение из списка.
 List<Msg> searchableMessages(ChatPreview c) => c.name == 'Пятница у Дениса'
     ? demoMessages(c).where((m) => m.wave == null).toList()
-    : [if (c.last.isNotEmpty) Msg(c.last, c.time)];
+    : [if (c.last.isNotEmpty && c.status != 'Черновик:') _lastMsg(c)];
+
+/// Последнее сообщение из строки списка: «Вы: …» — своё, «Илья: …» в группе — от Ильи.
+Msg _lastMsg(ChatPreview c) {
+  final i = c.last.indexOf(': '), who = i > 0 ? c.last.substring(0, i) : null, rest = i > 0 ? c.last.substring(i + 2) : c.last;
+  if (who == 'Вы') return Msg(rest, c.time);
+  if (c.group && who != null) return Msg(rest, c.time, author: who);
+  return Msg(c.last, c.time, author: c.name);
+}
 
 class ConversationScreen extends StatefulWidget {
   const ConversationScreen({super.key, required this.chat, this.focus});
@@ -428,7 +436,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           )
         : Text(
             c.group
-                ? '${c.members} участник${c.members % 10 == 1 && c.members % 100 != 11 ? '' : c.members % 10 >= 2 && c.members % 10 <= 4 && (c.members % 100 < 12 || c.members % 100 > 14) ? 'а' : 'ов'}'
+                ? participants(c.members)
                 : c.online
                 ? 'в сети'
                 : 'был недавно',

@@ -299,7 +299,7 @@ class _NewChatState extends State<_NewChat> {
           ),
         ]),
         const SizedBox(height: 24),
-        Text('${_picked.length} участник${_picked.length == 1 ? '' : _picked.length < 5 ? 'а' : 'ов'}',
+        Text(participants(_picked.length),
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2)),
         const SizedBox(height: 4),
         for (final c in _picked)

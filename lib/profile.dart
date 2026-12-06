@@ -121,7 +121,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Text(c.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -.4, color: p.text)),
           const SizedBox(height: 4),
           Text(
-            c.saved ? 'заметки для себя' : c.group ? '${c.members} участников' : c.online ? 'в сети' : 'был(а) недавно',
+            c.saved ? 'заметки для себя' : c.group ? participants(c.members) : c.online ? 'в сети' : 'был(а) недавно',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, color: !c.group && c.online ? p.acc : p.text2),
           ),

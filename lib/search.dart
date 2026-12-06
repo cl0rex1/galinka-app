@@ -27,7 +27,7 @@ class SearchField extends StatelessWidget {
         type: MaterialType.transparency,
         child: Container(
           height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.only(left: 12),
           decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(20)),
           child: Row(children: [
             Icon24(Ic.search, size: 20, color: p.text2),
@@ -47,18 +47,26 @@ class SearchField extends StatelessWidget {
                       autofocus: autofocus,
                       onChanged: onChanged,
                       textInputAction: TextInputAction.search,
+                      // «Найти» на клавиатуре убирает её: результаты уже на экране.
+                      onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                       style: TextStyle(fontSize: 15, color: p.text),
                       cursorColor: p.text,
                       decoration: InputDecoration.collapsed(hintText: 'Поиск', hintStyle: TextStyle(color: p.text2)),
                     ),
             ),
             if (controller != null && controller!.text.isNotEmpty)
-              GestureDetector(
-                onTap: () {
-                  controller!.clear();
-                  onChanged?.call('');
-                },
-                child: Icon24(Ic.close, size: 18, color: p.text2),
+              Semantics(
+                button: true,
+                label: 'Очистить',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    controller!.clear();
+                    onChanged?.call('');
+                  },
+                  // Цель 44 × 40: значок мелкий, палец — нет.
+                  child: SizedBox(width: 44, height: 40, child: Center(child: Icon24(Ic.close, size: 18, color: p.text2))),
+                ),
               ),
           ]),
         ),
@@ -147,9 +155,17 @@ class _SearchScreenState extends State<SearchScreen> {
     final msgs = [
       if (q.isNotEmpty)
         for (final c in widget.chats)
-          for (final m in searchableMessages(c))
+          for (final m in searchableMessages(c).reversed)
             if (fold(m.text).contains(q)) (c, m),
     ];
+    String about(ChatPreview c) => c.saved
+        ? 'заметки для себя'
+        : c.group
+        ? participants(c.members)
+        : c.online
+        ? 'в сети'
+        : demoContacts.where((k) => k.name == c.name).firstOrNull?.seen ?? 'был(а) недавно';
+    String? author(ChatPreview c, Msg m) => m.out ? 'Вы' : c.group ? m.author : null;
     Widget header(String s, {Widget? action}) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 8, 6),
           child: Row(children: [
@@ -230,13 +246,17 @@ class _SearchScreenState extends State<SearchScreen> {
                             ]),
                           ),
                         )
-                      : ListView(key: const ValueKey('results'), padding: const EdgeInsets.only(bottom: 24), children: [
+                      : ListView(
+                          key: const ValueKey('results'),
+                          padding: const EdgeInsets.only(bottom: 24),
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          children: [
                           if (chats.isNotEmpty) header('Чаты'),
                           for (final c in chats)
                             _Result(
                               avatar: Avatar(c.initials, size: 44, online: c.online, icon: c.saved ? Ic.bookmark : null),
                               title: _mark(c.name, p.text, p.acc),
-                              subtitle: TextSpan(text: c.group ? 'группа' : c.online ? 'в сети' : 'чат', style: TextStyle(color: p.text2)),
+                              subtitle: TextSpan(text: about(c), style: TextStyle(color: p.text2)),
                               onTap: () => _open(c),
                             ),
                           if (people.isNotEmpty) header('Люди'),
@@ -253,10 +273,14 @@ class _SearchScreenState extends State<SearchScreen> {
                               avatar: Avatar(c.initials, size: 44, icon: c.saved ? Ic.bookmark : null),
                               title: TextSpan(text: c.name, style: TextStyle(color: p.text)),
                               trailing: m.time,
-                              subtitle: _mark(m.text, p.text2, p.acc),
+                              subtitle: TextSpan(children: [
+                                if (author(c, m) case final a?) TextSpan(text: '$a: ', style: TextStyle(color: p.text)),
+                                _mark(m.text, p.text2, p.acc),
+                              ]),
                               onTap: () => _open(c, focus: m),
                             ),
-                        ]),
+                          ],
+                        ),
             ),
           ),
         ]),
