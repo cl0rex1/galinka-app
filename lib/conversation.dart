@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:photo_manager/photo_manager.dart';
 
 import 'appearance.dart';
 import 'attach.dart';
@@ -199,6 +200,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   final _recorder = VoiceRecorder();
   Future<bool>? _starting;
   Timer? _tick;
+  late final AppLifecycleListener _life;
 
   /// Включить микрофон, если ещё не включён. Без доступа — свернуть запись и сказать почему.
   Future<bool> _mic() => _starting ??= _recorder.start().then((ok) {
@@ -209,7 +211,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
             _clock.stop();
             setState(() => _rec = false);
           }
-          _toast('Нет доступа к микрофону');
+          kIsWeb
+              ? _toast('Разрешите микрофон в настройках браузера', wide: true)
+              : _toast('Нет доступа к микрофону', action: ('Настройки', PhotoManager.openSetting));
         }
         return ok;
       });
@@ -343,8 +347,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
         ),
       );
 
-  void _toast(String text) {
-    final p = context.pal;
+  void _toast(String text, {(String, VoidCallback)? action, bool wide = false}) {
+    final p = context.pal, w = MediaQuery.sizeOf(context).width, side = action != null || wide ? 16.0 : w / 2 - 80;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
@@ -352,8 +356,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
         backgroundColor: p.text,
         behavior: SnackBarBehavior.floating,
         shape: const StadiumBorder(),
-        margin: EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width / 2 - 80, 0, MediaQuery.sizeOf(context).width / 2 - 80, 84),
-        duration: const Duration(milliseconds: 1400),
+        margin: EdgeInsets.fromLTRB(side, 0, side, 84),
+        action: action == null ? null : SnackBarAction(label: action.$1, textColor: p.bg, onPressed: action.$2),
+        duration: Duration(milliseconds: action != null || wide ? 4000 : 1400),
       ));
   }
 
@@ -411,6 +416,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void initState() {
     super.initState();
     _input.addListener(() => setState(() {}));
+    _life = AppLifecycleListener(onHide: () => _rec ? _recStop(send: _locked) : _micOff());
     // Ждём, пока экран доедет: подсветка видна уже на месте.
     final f = widget.focus;
     if (f != null) Future.delayed(const Duration(milliseconds: 360), () => mounted ? _jumpTo(f) : null);
@@ -418,6 +424,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   @override
   void dispose() {
+    _life.dispose();
     _tick?.cancel();
     _handover?.cancel();
     _recorder.dispose();
@@ -752,7 +759,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         onSend: () => _rec ? _recStop(send: true) : _send(),
                         onTapMic: () => _toast('Удерживайте, чтобы записать'),
                         onDown: () => _mic(),
-                        onUp: _micOff,
+                        onUp: () => _rec && !_locked ? _recStop(send: false) : _micOff(),
                         onStart: _recStart,
                         onMove: _recMove,
                         onEnd: () {

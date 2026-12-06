@@ -159,22 +159,47 @@ class _AttachState extends State<_Attach> {
   /// Галерея телефона: null — ещё спрашиваем, false — доступа нет.
   bool? _access = _phone ? null : true;
 
+  /// iOS «Выбранные фото»: видна только часть галереи, можно добавить ещё.
+  bool _limited = false;
+
+  /// Вернулись из настроек — доступ мог появиться или пропасть.
+  AppLifecycleListener? _life;
+
   @override
   void initState() {
     super.initState();
-    if (_phone) _load();
+    if (_phone) {
+      _life = AppLifecycleListener(onResume: () => _access != null ? _load() : null);
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _life?.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
     try {
       final state = await PhotoManager.requestPermissionExtend();
-      if (!state.hasAccess) return mounted ? setState(() => _access = false) : null;
+      if (!state.hasAccess) {
+        return mounted
+            ? setState(() {
+                _access = false;
+                _items = const [];
+                _picked.clear();
+              })
+            : null;
+      }
       final all = await PhotoManager.getAssetPathList(onlyAll: true, type: RequestType.image);
       final assets = all.isEmpty ? <AssetEntity>[] : await all.first.getAssetListRange(start: 0, end: 90);
       if (!mounted) return;
       setState(() {
         _access = true;
+        _limited = state == PermissionState.limited;
         _items = assets;
+        _picked.retainWhere(assets.contains); // снимок, к которому закрыли доступ, не отправится
       });
     } catch (_) {
       if (mounted) setState(() => _access = false);
@@ -241,19 +266,19 @@ class _AttachState extends State<_Attach> {
         key: const ValueKey('gallery'),
         padding: const EdgeInsets.symmetric(horizontal: 2),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
-        itemCount: _items.length + (_access == false ? 2 : 1),
+        itemCount: _items.length + (_access == false || _limited ? 2 : 1),
         itemBuilder: (_, cell) {
-          if (cell == 1 && _access == false) {
+          if (cell == 1 && (_access == false || _limited)) {
             return Material(
               color: p.bubbleIn,
               child: InkWell(
-                onTap: PhotoManager.openSetting,
+                onTap: _limited ? () => PhotoManager.presentLimited().then((_) => _load()) : PhotoManager.openSetting,
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                     Icon24(Ic.lock, color: p.acc),
                     const SizedBox(height: 6),
-                    Text('Открыть доступ к фото', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.text)),
+                    Text(_limited ? 'Выбрать ещё фото' : 'Открыть доступ к фото', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.text)),
                   ]),
                 ),
               ),
@@ -272,7 +297,7 @@ class _AttachState extends State<_Attach> {
               ),
             );
           }
-          final i = cell - 1, item = _items[i];
+          final i = cell - (_access == false || _limited ? 2 : 1), item = _items[i];
           final n = _picked.indexOf(item) + 1;
           return Semantics(
             button: true,
