@@ -169,7 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -.6, color: p.text),
                         ),
                       ),
-                      IconButton(
+                      TapIcon(
                         tooltip: 'Новый чат',
                         onPressed: () => showNewChat(context, onOpen: _open),
                         icon: Icon24(Ic.pen, color: p.acc),
@@ -572,7 +572,9 @@ class _TabBar extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: Column(
+          child: Press(
+            scale: .9,
+            child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon24(icon, color: on ? p.text : p.text2, stroke: on ? 2.2 : 1.8),
@@ -582,6 +584,7 @@ class _TabBar extends StatelessWidget {
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: on ? p.text : p.text2),
               ),
             ],
+          ),
           ),
         ),
       ),

@@ -21,7 +21,7 @@ class SettingsScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
             child: Row(children: [
-              IconButton(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
+              TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
               Text('Настройки', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text)),
             ]),
           ),

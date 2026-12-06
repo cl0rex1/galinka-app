@@ -474,7 +474,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
               ),
               child: Row(
                 children: [
-                  IconButton(
+                  TapIcon(
                     tooltip: 'Назад',
                     onPressed: () => Navigator.of(context).maybePop(),
                     icon: Icon24(Ic.back, color: p.text),
@@ -514,7 +514,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       ),
                     ),
                   ),
-                  IconButton(
+                  TapIcon(
                     tooltip: 'Поиск в чате',
                     onPressed: _search,
                     icon: Icon24(Ic.search, color: p.text2),
@@ -559,7 +559,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         style: TextStyle(fontSize: 14, color: p.text2),
                       ),
                     ),
-                    IconButton(
+                    TapIcon(
                       tooltip: 'Открепить',
                       onPressed: () => setState(() => _pin = null),
                       icon: Icon24(Ic.close, size: 20, color: p.text2),
@@ -675,7 +675,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                       ? _Quote('Изменение', _editing!.text, color: p.acc, textColor: p.text2)
                                       : _Quote(_who(_reply!), _reply!.preview, color: p.acc, textColor: p.text2),
                                 ),
-                                IconButton(
+                                TapIcon(
                                   tooltip: _editing != null ? 'Не изменять' : 'Не отвечать',
                                   onPressed: () => setState(() => _editing != null ? _stopEditing() : _reply = null),
                                   icon: Icon24(Ic.close, size: 20, color: p.text2),
@@ -692,7 +692,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         width: 48,
                         child: _rec
                             ? null
-                            : IconButton(
+                            : TapIcon(
                                 tooltip: 'Вложение',
                                 onPressed: () async {
                                   final a = await showAttach(context);
@@ -736,7 +736,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                   ),
                                 ),
                               ),
-                              IconButton(
+                              TapIcon(
                                 tooltip: _emoji ? 'Клавиатура' : 'Эмодзи',
                                 onPressed: _toggleEmoji,
                                 icon: AnimatedSwitcher(

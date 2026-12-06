@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'icons.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 String formatSeconds(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
@@ -306,7 +307,9 @@ class MicButton extends StatelessWidget {
                     ),
                   ),
                 ),
-                AnimatedScale(
+                Press(
+                  scale: arrow ? .86 : 1,
+                  child: AnimatedScale(
               scale: recording && !locked ? 1.55 : 1,
               duration: const Duration(milliseconds: 260),
               curve: Motion.pop,
@@ -328,6 +331,7 @@ class MicButton extends StatelessWidget {
                 ),
               ),
             ),
+                ),
               ],
             ),
           ),

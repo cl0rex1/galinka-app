@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'icons.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 const _sets = <(String, String, List<String>)>[
   ('Смайлы', '😀', ['😀', '😃', '😄', '😁', '😆', '🥹', '😅', '😂', '🤣', '🥲', '☺️', '😊', '😇', '🙂', '🙃', '😉', '😌', '😍', '🥰', '😘', '😗', '😋', '😛', '😜', '🤪', '🤨', '🧐', '🤓', '😎', '🥸', '🤩', '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '😣', '😖', '😫', '😩', '🥺', '😢', '😭', '😤', '😠', '😡', '🤯', '😳', '🥵', '🥶', '😱', '😨', '😰', '🤔', '🫡', '🤭', '🫢', '🤫', '😶', '😐', '😬', '🙄', '😴', '🤤', '😪', '😵', '🤐', '🥴', '🤢', '🤮', '🤧', '😷']),
@@ -63,7 +64,7 @@ class _EmojiPanelState extends State<EmojiPanel> {
                     ),
               ]),
             ),
-            if (widget.onBackspace != null) IconButton(tooltip: 'Стереть', onPressed: widget.onBackspace, icon: Icon24(Ic.backspace, color: p.text2)),
+            if (widget.onBackspace != null) TapIcon(tooltip: 'Стереть', onPressed: widget.onBackspace, icon: Icon24(Ic.backspace, color: p.text2)),
           ]),
         ),
         Expanded(

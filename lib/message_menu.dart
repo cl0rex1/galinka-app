@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'icons.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 const reactions = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 
@@ -163,7 +164,7 @@ class _Menu extends StatelessWidget {
                       ),
                     Transform.scale(
                       scale: popAt(reactions.length),
-                      child: IconButton(
+                      child: TapIcon(
                         tooltip: 'Другие реакции',
                         onPressed: () => pop('more'),
                         icon: Icon24(Ic.plus, size: 22, color: p.text2),

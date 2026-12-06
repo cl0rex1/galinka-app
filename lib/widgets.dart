@@ -39,6 +39,18 @@ class _PressState extends State<Press> {
   }
 }
 
+/// Кнопка-иконка с тем же откликом: проседает под пальцем.
+class TapIcon extends StatelessWidget {
+  const TapIcon({super.key, required this.tooltip, required this.onPressed, required this.icon});
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Widget icon;
+
+  @override
+  Widget build(BuildContext context) => Press(scale: .86, child: IconButton(tooltip: tooltip, onPressed: onPressed, icon: icon));
+}
+
 /// Кнопка-капсула. Material берётся только ради фокуса с клавиатуры и семантики, вид наш.
 class Pill extends StatelessWidget {
   const Pill(this.label, {super.key, required this.onTap, this.primary = false});
@@ -72,10 +84,13 @@ class QuietButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => TextButton(
-        style: TextButton.styleFrom(foregroundColor: context.pal.text2, textStyle: const TextStyle(fontSize: 15), splashFactory: NoSplash.splashFactory),
-        onPressed: onTap,
-        child: Text(label),
+  Widget build(BuildContext context) => Press(
+        scale: .96,
+        child: TextButton(
+          style: TextButton.styleFrom(foregroundColor: context.pal.text2, textStyle: const TextStyle(fontSize: 15), splashFactory: NoSplash.splashFactory),
+          onPressed: onTap,
+          child: Text(label),
+        ),
       );
 }
 

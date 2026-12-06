@@ -83,7 +83,7 @@ class _AuthScreenState extends State<AuthScreen> {
             const SizedBox(height: 4),
             Transform.translate(
               offset: const Offset(-12, 0),
-              child: IconButton(
+              child: TapIcon(
                 tooltip: 'Назад',
                 onPressed: () => Navigator.of(context).maybePop(),
                 icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: p.text),
