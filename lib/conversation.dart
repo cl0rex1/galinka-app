@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:photo_manager/photo_manager.dart';
 
 import 'appearance.dart';
 import 'attach.dart';
@@ -12,6 +11,7 @@ import 'emoji.dart';
 import 'home.dart';
 import 'icons.dart';
 import 'message_menu.dart';
+import 'permission.dart';
 import 'profile.dart';
 import 'search.dart';
 import 'theme.dart';
@@ -213,7 +213,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           }
           kIsWeb
               ? _toast('Разрешите микрофон в настройках браузера', wide: true)
-              : _toast('Нет доступа к микрофону', action: ('Настройки', PhotoManager.openSetting));
+              : showMicAccess(context);
         }
         return ok;
       });
@@ -347,8 +347,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
         ),
       );
 
-  void _toast(String text, {(String, VoidCallback)? action, bool wide = false}) {
-    final p = context.pal, w = MediaQuery.sizeOf(context).width, side = action != null || wide ? 16.0 : w / 2 - 80;
+  void _toast(String text, {bool wide = false}) {
+    final p = context.pal, w = MediaQuery.sizeOf(context).width, side = wide ? 16.0 : w / 2 - 80;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
@@ -357,8 +357,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
         behavior: SnackBarBehavior.floating,
         shape: const StadiumBorder(),
         margin: EdgeInsets.fromLTRB(side, 0, side, 84),
-        action: action == null ? null : SnackBarAction(label: action.$1, textColor: p.bg, onPressed: action.$2),
-        duration: Duration(milliseconds: action != null || wide ? 4000 : 1400),
+        duration: Duration(milliseconds: wide ? 4000 : 1400),
       ));
   }
 
