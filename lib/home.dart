@@ -14,9 +14,12 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// Строка списка чатов. ponytail: демонстрационные данные, пока клиент не подключён к серверу.
+/// Число со словом в нужной форме: plural(3, 'контакт', 'контакта', 'контактов') — «3 контакта».
+String plural(int n, String one, String few, String many) =>
+    '$n ${n % 10 == 1 && n % 100 != 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}';
+
 /// «1 участник», «3 участника», «14 участников».
-String participants(int n) =>
-    '$n участник${n % 10 == 1 && n % 100 != 11 ? '' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'а' : 'ов'}';
+String participants(int n) => plural(n, 'участник', 'участника', 'участников');
 
 class ChatPreview {
   const ChatPreview(
@@ -254,11 +257,14 @@ class _Chip extends StatelessWidget {
 
 /// Аватарка без фото: одна нейтральная подложка для всех. Подписка — тонкое кольцо цвета акцента.
 class Avatar extends StatelessWidget {
-  const Avatar(this.initials, {super.key, this.size = 52, this.online = false, this.plus = false, this.icon});
+  const Avatar(this.initials, {super.key, this.size = 52, this.online = false, this.plus = false, this.icon, this.onCard = false});
 
   final String initials;
   final double size;
   final bool online, plus;
+
+  /// На карточке цвета пузыря: подложка темнее, иначе круг сливается с карточкой.
+  final bool onCard;
   final String? icon;
 
   @override
@@ -272,7 +278,7 @@ class Avatar extends StatelessWidget {
           Container(
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: icon != null ? p.acc.withValues(alpha: .14) : p.bubbleIn,
+              color: icon != null ? p.acc.withValues(alpha: .14) : onCard ? p.line : p.bubbleIn,
               shape: BoxShape.circle,
               boxShadow: plus ? [BoxShadow(color: p.bg, spreadRadius: 2), BoxShadow(color: p.acc, spreadRadius: 3.5)] : null,
             ),
@@ -293,7 +299,7 @@ class Avatar extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: p.acc,
                   shape: BoxShape.circle,
-                  border: Border.all(color: p.bg, width: 2.5),
+                  border: Border.all(color: onCard ? p.bubbleIn : p.bg, width: 2.5),
                 ),
               ),
             ),

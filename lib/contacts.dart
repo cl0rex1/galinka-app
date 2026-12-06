@@ -40,10 +40,11 @@ const demoContacts = [
 
 /// Строка контакта; в режиме выбора справа — круглая отметка.
 class ContactRow extends StatelessWidget {
-  const ContactRow(this.c, {super.key, required this.onTap, this.selected});
+  const ContactRow(this.c, {super.key, required this.onTap, this.selected, this.onCard = false});
 
   final Contact c;
   final VoidCallback onTap;
+  final bool onCard;
 
   /// null — без выбора.
   final bool? selected;
@@ -58,7 +59,7 @@ class ContactRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
-            Avatar(c.initials, size: 42, online: c.online, plus: c.plus),
+            Avatar(c.initials, size: 42, online: c.online, plus: c.plus, onCard: onCard),
             const SizedBox(width: 12),
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -166,10 +167,9 @@ class ContactsView extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 16, 8),
-          child: Text('${demoContacts.length} контактов, $online в сети', style: TextStyle(fontSize: 14, color: p.text2)),
+          child: Text('${plural(demoContacts.length, 'контакт', 'контакта', 'контактов')}, $online в сети', style: TextStyle(fontSize: 14, color: p.text2)),
         ),
         ActionRow(Ic.group, 'Новая группа', onTap: onNewGroup),
-        ActionRow(Ic.invite, 'Пригласить друзей', onTap: () {}),
         ...contactSections(context, demoContacts, (c) => ContactRow(c, onTap: () => onOpen(c.chat))),
       ],
     );

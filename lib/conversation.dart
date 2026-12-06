@@ -12,8 +12,10 @@ import 'home.dart';
 import 'icons.dart';
 import 'message_menu.dart';
 import 'profile.dart';
+import 'search.dart';
 import 'theme.dart';
 import 'voice.dart';
+import 'widgets.dart';
 
 class Msg {
   const Msg(this.text, this.time,
@@ -131,6 +133,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
     setState(() => _flash = m);
     Timer(const Duration(milliseconds: 1400), () => mounted && _flash == m ? setState(() => _flash = null) : null);
   }
+
+  /// Поиск по этой переписке: найденное закрывает поиск, лента едет к сообщению.
+  void _search() => Navigator.of(context).push(riseRoute(SearchScreen(
+        chats: [widget.chat],
+        messages: _msgs,
+        onOpen: (_, {focus}) {
+          Navigator.of(context).pop();
+          if (focus != null) Future.delayed(const Duration(milliseconds: 300), () => mounted ? _jumpTo(focus) : null);
+        },
+      )));
 
   /// Пузырь, над которым открыто меню: в ленте он прячется, чтобы под размытием не было двойника.
   Msg? _menuFor;
@@ -467,7 +479,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       label: 'Профиль',
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () => Navigator.of(context).push(slideRoute(ProfileScreen(chat: c, messages: _msgs))),
+                        onTap: () async {
+                          final pick = await Navigator.of(context).push<String>(slideRoute(ProfileScreen(chat: c, messages: _msgs)));
+                          if (pick == 'search' && mounted) _search();
+                        },
                         child: Row(
                           children: [
                   Hero(tag: 'avatar-${c.name}', child: Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null)),
@@ -493,15 +508,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Поиск',
-                    onPressed: () {},
+                    tooltip: 'Поиск в чате',
+                    onPressed: _search,
                     icon: Icon24(Ic.search, color: p.text2),
                   ),
-                  IconButton(
-                    tooltip: 'Ещё',
-                    onPressed: () {},
-                    icon: Icon24(Ic.more, color: p.text2),
-                  ),
+                  const SizedBox(width: 4),
                 ],
               ),
             ),

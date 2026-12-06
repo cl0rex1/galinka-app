@@ -11,7 +11,9 @@ import 'widgets.dart';
 
 /// Поле поиска на главной. Нажатие — поле перелетает наверх экрана поиска.
 class SearchField extends StatelessWidget {
-  const SearchField({super.key, this.controller, this.autofocus = false, this.onTap, this.onChanged});
+  const SearchField({super.key, this.controller, this.autofocus = false, this.onTap, this.onChanged, this.hint = 'Поиск'});
+
+  final String hint;
 
   final TextEditingController? controller;
   final bool autofocus;
@@ -51,7 +53,7 @@ class SearchField extends StatelessWidget {
                       onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                       style: TextStyle(fontSize: 15, color: p.text),
                       cursorColor: p.text,
-                      decoration: InputDecoration.collapsed(hintText: 'Поиск', hintStyle: TextStyle(color: p.text2)),
+                      decoration: InputDecoration.collapsed(hintText: hint, hintStyle: TextStyle(color: p.text2)),
                     ),
             ),
             if (controller != null && controller!.text.isNotEmpty)
@@ -80,9 +82,13 @@ String fold(String s) => s.toLowerCase().replaceAll('ё', 'е');
 
 /// Поиск по чатам, людям и сообщениям. Пустой — недавние собеседники и запросы.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, required this.chats, required this.onOpen});
+  const SearchScreen({super.key, required this.chats, required this.onOpen, this.messages});
 
   final List<ChatPreview> chats;
+
+  /// Поиск внутри одного чата: его лента целиком, включая новое за этот сеанс.
+  final List<Msg>? messages;
+  bool get inChat => messages != null;
 
   /// Открыть чат: новый собеседник встаёт в список чатов, [focus] — к какому сообщению доехать.
   final void Function(ChatPreview chat, {Msg? focus}) onOpen;
@@ -146,16 +152,17 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal, q = fold(_q.text.trim());
-    final chats = [for (final c in widget.chats) if (q.isNotEmpty && fold(c.name).contains(q)) c];
+    final inChat = widget.inChat;
+    final chats = [for (final c in widget.chats) if (!inChat && q.isNotEmpty && fold(c.name).contains(q)) c];
     // Люди из контактов, с кем ещё нет чата в найденном.
     final people = [
       for (final k in demoContacts)
-        if (q.isNotEmpty && fold(k.name).contains(q) && !chats.any((c) => c.name == k.name)) k,
+        if (!inChat && q.isNotEmpty && fold(k.name).contains(q) && !chats.any((c) => c.name == k.name)) k,
     ];
     final msgs = [
       if (q.isNotEmpty)
         for (final c in widget.chats)
-          for (final m in searchableMessages(c).reversed)
+          for (final m in (widget.messages ?? searchableMessages(c)).reversed)
             if (fold(m.text).contains(q)) (c, m),
     ];
     String about(ChatPreview c) => c.saved
@@ -180,7 +187,9 @@ class _SearchScreenState extends State<SearchScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
             child: Row(children: [
-              Expanded(child: SearchField(controller: _q, autofocus: true, onChanged: (_) => setState(() {}))),
+              Expanded(
+                child: SearchField(controller: _q, autofocus: true, hint: inChat ? 'Поиск в чате' : 'Поиск', onChanged: (_) => setState(() {})),
+              ),
               QuietButton('Отмена', onTap: () => Navigator.of(context).pop()),
             ]),
           ),
@@ -189,8 +198,8 @@ class _SearchScreenState extends State<SearchScreen> {
               duration: const Duration(milliseconds: 180),
               child: q.isEmpty
                   ? ListView(key: const ValueKey('recent'), children: [
-                      header('Недавние'),
-                      SizedBox(
+                      if (!inChat) header('Недавние'),
+                      if (!inChat) SizedBox(
                         height: 92,
                         child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
                           for (final c in widget.chats.where((c) => !c.saved).take(6))
@@ -241,7 +250,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               const SizedBox(height: 12),
                               Text('Ничего не нашлось', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
                               const SizedBox(height: 4),
-                              Text('Ищем по чатам, людям и тексту сообщений. Попробуйте другое слово',
+                              Text(inChat ? 'В этом чате таких слов нет. Попробуйте другое слово' : 'Ищем по чатам, людям и тексту сообщений. Попробуйте другое слово',
                                   textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: p.text2)),
                             ]),
                           ),

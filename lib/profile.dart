@@ -108,8 +108,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
           Row(children: [
             IconButton(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
-            const Spacer(),
-            IconButton(tooltip: 'Ещё', onPressed: () {}, icon: Icon24(Ic.more, color: p.text2)),
           ]),
           Center(
             child: Hero(
@@ -131,8 +129,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Row(children: [
               action(Ic.chats, 'Чат', () => Navigator.of(context).maybePop()),
               action(Ic.mute, _muted ? 'Без звука' : 'Звук', () => setState(() => _muted = !_muted), on: _muted),
-              action(Ic.search, 'Поиск', () {}),
-              action(Ic.more, 'Ещё', () {}),
+              // Поиск идёт в переписке: профиль закрывается и отдаёт ей команду.
+              action(Ic.search, 'Поиск', () => Navigator.of(context).pop('search')),
             ]),
           ),
           if (c.group)
@@ -143,11 +141,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text('Участники', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2)),
               ),
-              for (final m in members) ContactRow(m, onTap: () {}),
+              for (final m in members)
+                ContactRow(m, onCard: true, onTap: () => Navigator.of(context).push(slideRoute(ConversationScreen(chat: m.chat)))),
               if (c.members - 1 > members.length)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                  child: Text('и ещё ${c.members - 1 - members.length}', style: TextStyle(fontSize: 14, color: p.acc)),
+                  child: Text('и ещё ${c.members - 1 - members.length}', style: TextStyle(fontSize: 14, color: p.text2)),
                 ),
             ])
           else if (!c.saved)
