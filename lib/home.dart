@@ -94,10 +94,10 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   /// Открыть чат; новый (из контактов или созданная группа) встаёт в список.
-  void _open(ChatPreview c) {
+  void _open(ChatPreview c, {Msg? focus}) {
     final known = _chats.where((x) => x.name == c.name).firstOrNull;
     if (known == null) setState(() => _chats.insert(0, c));
-    Navigator.of(context).push(slideRoute(ConversationScreen(chat: known ?? c)));
+    Navigator.of(context).push(slideRoute(ConversationScreen(chat: known ?? c, focus: focus)));
   }
 
   void _put(ChatPreview old, ChatPreview neu) => setState(() => _chats[_chats.indexOf(old)] = neu);
@@ -172,7 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                  child: SearchField(onTap: () => Navigator.of(context).push(riseRoute(SearchScreen(chats: _shown)))),
+                  child: SearchField(onTap: () => Navigator.of(context).push(riseRoute(SearchScreen(chats: _chats, onOpen: _open)))),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),

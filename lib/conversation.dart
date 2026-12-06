@@ -87,9 +87,12 @@ List<Msg> searchableMessages(ChatPreview c) => c.name == 'Пятница у Де
     : [if (c.last.isNotEmpty) Msg(c.last, c.time)];
 
 class ConversationScreen extends StatefulWidget {
-  const ConversationScreen({super.key, required this.chat});
+  const ConversationScreen({super.key, required this.chat, this.focus});
 
   final ChatPreview chat;
+
+  /// Найденное сообщение: после открытия лента едет к нему и подсвечивает.
+  final Msg? focus;
 
   @override
   State<ConversationScreen> createState() => _ConversationScreenState();
@@ -104,6 +107,22 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   /// Какое сообщение сейчас правится; его текст стоит в поле ввода.
   Msg? _editing;
+
+  /// Строки ленты по сообщению — чтобы доехать до нужного.
+  /// ponytail: доезжает только до построенных строк; при длинной истории с сервера понадобится подгрузка вокруг сообщения.
+  final _rows = <Msg, GlobalKey>{};
+
+  /// Сообщение, которое сейчас подсвечено после перехода.
+  Msg? _flash;
+
+  /// Доехать до сообщения и мигнуть фоном строки. Чужого сообщения в ленте нет — ничего не делает.
+  void _jumpTo(Msg m) {
+    final row = _rows[m]?.currentContext;
+    if (row == null) return;
+    Scrollable.ensureVisible(row, alignment: .4, duration: const Duration(milliseconds: 420), curve: Motion.screen);
+    setState(() => _flash = m);
+    Timer(const Duration(milliseconds: 1400), () => mounted && _flash == m ? setState(() => _flash = null) : null);
+  }
 
   /// Пузырь, над которым открыто меню: в ленте он прячется, чтобы под размытием не было двойника.
   Msg? _menuFor;
@@ -372,6 +391,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void initState() {
     super.initState();
     _input.addListener(() => setState(() {}));
+    // Ждём, пока экран доедет: подсветка видна уже на месте.
+    final f = widget.focus;
+    if (f != null) Future.delayed(const Duration(milliseconds: 360), () => mounted ? _jumpTo(f) : null);
   }
 
   @override
@@ -556,6 +578,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           runEnd: runEnd,
                           quoteFrom: m.reply == null ? null : _who(m.reply!),
                           reaction: _reactions[m],
+                          onQuote: m.reply == null ? null : () => _jumpTo(m.reply!),
                         );
                         return GestureDetector(
                           onLongPress: () => _menu(bubbleContext, m, b),
@@ -569,8 +592,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     children: [
                       if (older == null) const _DatePill('Сегодня'),
                       Padding(
+                        key: _rows.putIfAbsent(m, GlobalKey.new),
                         padding: EdgeInsets.only(top: runStart && older != null ? 12 : 3),
-                        child: bubble,
+                        child: AnimatedContainer(
+                          duration: Duration(milliseconds: _flash == m ? 160 : 700),
+                          decoration: BoxDecoration(
+                            color: _flash == m ? p.acc.withValues(alpha: .22) : p.acc.withValues(alpha: 0),
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                          child: bubble,
+                        ),
                       ),
                     ],
                   );
@@ -890,7 +921,10 @@ class _SwipeReplyState extends State<_SwipeReply> with SingleTickerProviderState
 
 /// Пузырь-«галька»: углы 20, у последнего в серии — «угол голоса» 5 со стороны автора.
 class _Bubble extends StatelessWidget {
-  const _Bubble(this.m, {required this.group, required this.runStart, required this.runEnd, this.quoteFrom, this.reaction});
+  const _Bubble(this.m, {required this.group, required this.runStart, required this.runEnd, this.quoteFrom, this.reaction, this.onQuote});
+
+  /// Нажатие на цитату — к исходному сообщению.
+  final VoidCallback? onQuote;
 
   final Msg m;
   final bool group, runStart, runEnd;
@@ -936,7 +970,10 @@ class _Bubble extends StatelessWidget {
           if (m.reply != null)
             Padding(
               padding: const EdgeInsets.only(top: 3, bottom: 4),
-              child: _Quote(quoteFrom!, m.reply!.preview, color: out ? p.onAcc : p.acc, textColor: meta),
+              child: GestureDetector(
+                onTap: onQuote,
+                child: _Quote(quoteFrom!, m.reply!.preview, color: out ? p.onAcc : p.acc, textColor: meta),
+              ),
             ),
           // Время встаёт в конец последней строки: под него оставлено место в тексте.
           if (m.photos != null)

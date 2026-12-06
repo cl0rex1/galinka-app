@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'appearance.dart';
+import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
 import 'icons.dart';
@@ -64,11 +67,17 @@ class SearchField extends StatelessWidget {
   }
 }
 
-/// Поиск по чатам и сообщениям. Пустой — недавние собеседники.
+/// Для поиска регистр и «ё» не важны: «ЕЛКА» находит «ёлка».
+String fold(String s) => s.toLowerCase().replaceAll('ё', 'е');
+
+/// Поиск по чатам, людям и сообщениям. Пустой — недавние собеседники и запросы.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, required this.chats});
+  const SearchScreen({super.key, required this.chats, required this.onOpen});
 
   final List<ChatPreview> chats;
+
+  /// Открыть чат: новый собеседник встаёт в список чатов, [focus] — к какому сообщению доехать.
+  final void Function(ChatPreview chat, {Msg? focus}) onOpen;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -76,6 +85,15 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final _q = TextEditingController();
+  static const _recentKey = 'search_recent';
+  final _prefs = SharedPreferencesAsync();
+  List<String> _recent = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _prefs.getStringList(_recentKey).then((v) => mounted && v != null ? setState(() => _recent = v) : null, onError: (_) {});
+  }
 
   @override
   void dispose() {
@@ -83,36 +101,63 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _open(ChatPreview c) => Navigator.of(context).push(slideRoute(ConversationScreen(chat: c)));
+  /// Запрос, по которому что-то открыли, встаёт первым в «Вы искали».
+  void _remember() {
+    final q = _q.text.trim();
+    if (q.isEmpty) return;
+    _recent = [q, ..._recent.where((r) => fold(r) != fold(q))].take(8).toList();
+    _prefs.setStringList(_recentKey, _recent).catchError((_) {});
+  }
+
+  void _open(ChatPreview c, {Msg? focus}) {
+    _remember();
+    widget.onOpen(c, focus: focus);
+  }
+
+  void _query(String q) {
+    _q.value = TextEditingValue(text: q, selection: TextSelection.collapsed(offset: q.length));
+    setState(() {});
+  }
 
   /// Совпадение выделено цветом акцента.
   TextSpan _mark(String text, Color base, Color hit) {
-    final q = _q.text.trim().toLowerCase(), i = text.toLowerCase().indexOf(q);
+    final q = fold(_q.text.trim()), i = fold(text).indexOf(q);
+    // ponytail: индексы общие у текста и его свёртки — верно, пока свёртка не меняет длину (русский и латиница).
     if (q.isEmpty || i < 0) return TextSpan(text: text, style: TextStyle(color: base));
     // Длинное сообщение начинается чуть раньше совпадения, чтобы оно было видно.
     final from = i > 24 ? i - 16 : 0;
     return TextSpan(style: TextStyle(color: base), children: [
       if (from > 0) const TextSpan(text: '…'),
       TextSpan(text: text.substring(from, i)),
-      TextSpan(text: text.substring(i, i + q.length), style: TextStyle(color: hit, fontWeight: FontWeight.w600)),
+      // Подложка, а не только цвет: в одноцветной теме акцент совпадает с цветом текста.
+      TextSpan(text: text.substring(i, i + q.length), style: TextStyle(color: hit, fontWeight: FontWeight.w600, backgroundColor: hit.withValues(alpha: .22))),
       TextSpan(text: text.substring(i + q.length)),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, q = _q.text.trim().toLowerCase();
-    final chats = [for (final c in widget.chats) if (q.isNotEmpty && c.name.toLowerCase().contains(q)) c];
+    final p = context.pal, q = fold(_q.text.trim());
+    final chats = [for (final c in widget.chats) if (q.isNotEmpty && fold(c.name).contains(q)) c];
+    // Люди из контактов, с кем ещё нет чата в найденном.
+    final people = [
+      for (final k in demoContacts)
+        if (q.isNotEmpty && fold(k.name).contains(q) && !chats.any((c) => c.name == k.name)) k,
+    ];
     final msgs = [
       if (q.isNotEmpty)
         for (final c in widget.chats)
           for (final m in searchableMessages(c))
-            if (m.text.toLowerCase().contains(q)) (c, m),
+            if (fold(m.text).contains(q)) (c, m),
     ];
-    Widget header(String s) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 16, 6),
-          child: Text(s, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2)),
+    Widget header(String s, {Widget? action}) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 8, 6),
+          child: Row(children: [
+            Expanded(child: Text(s, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2))),
+            ?action,
+          ]),
         );
+    final count = chats.length + people.length + msgs.length;
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
@@ -148,17 +193,42 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                         ]),
                       ),
+                      if (_recent.isNotEmpty) ...[
+                        header(
+                          'Вы искали',
+                          action: QuietButton('Очистить', onTap: () {
+                            setState(() => _recent = const []);
+                            _prefs.remove(_recentKey).catchError((_) {});
+                          }),
+                        ),
+                        for (final r in _recent)
+                          InkWell(
+                            onTap: () => _query(r),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                              child: Row(children: [
+                                Icon24(Ic.search, size: 18, color: p.text2),
+                                const SizedBox(width: 14),
+                                Expanded(child: Text(r, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: p.text))),
+                              ]),
+                            ),
+                          ),
+                      ],
                     ])
-                  : chats.isEmpty && msgs.isEmpty
+                  : count == 0
                       ? Center(
                           key: const ValueKey('none'),
-                          child: Column(mainAxisSize: MainAxisSize.min, children: [
-                            Icon24(Ic.search, size: 40, color: p.line2, stroke: 1.4),
-                            const SizedBox(height: 12),
-                            Text('Ничего не нашлось', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
-                            const SizedBox(height: 4),
-                            Text('Попробуйте другое слово', style: TextStyle(fontSize: 14, color: p.text2)),
-                          ]),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 32),
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              Icon24(Ic.search, size: 40, color: p.line2, stroke: 1.4),
+                              const SizedBox(height: 12),
+                              Text('Ничего не нашлось', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
+                              const SizedBox(height: 4),
+                              Text('Ищем по чатам, людям и тексту сообщений. Попробуйте другое слово',
+                                  textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: p.text2)),
+                            ]),
+                          ),
                         )
                       : ListView(key: const ValueKey('results'), padding: const EdgeInsets.only(bottom: 24), children: [
                           if (chats.isNotEmpty) header('Чаты'),
@@ -169,6 +239,14 @@ class _SearchScreenState extends State<SearchScreen> {
                               subtitle: TextSpan(text: c.group ? 'группа' : c.online ? 'в сети' : 'чат', style: TextStyle(color: p.text2)),
                               onTap: () => _open(c),
                             ),
+                          if (people.isNotEmpty) header('Люди'),
+                          for (final k in people)
+                            _Result(
+                              avatar: Avatar(k.initials, size: 44, online: k.online, plus: k.plus),
+                              title: _mark(k.name, p.text, p.acc),
+                              subtitle: TextSpan(text: k.status, style: TextStyle(color: p.text2)),
+                              onTap: () => _open(k.chat),
+                            ),
                           if (msgs.isNotEmpty) header('Сообщения'),
                           for (final (c, m) in msgs)
                             _Result(
@@ -176,7 +254,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               title: TextSpan(text: c.name, style: TextStyle(color: p.text)),
                               trailing: m.time,
                               subtitle: _mark(m.text, p.text2, p.acc),
-                              onTap: () => _open(c),
+                              onTap: () => _open(c, focus: m),
                             ),
                         ]),
             ),
