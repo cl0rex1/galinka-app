@@ -5,6 +5,40 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'theme.dart';
 
+/// Кнопка чуть проседает под пальцем и пружинит обратно. Нажатие ловит сам ребёнок (InkWell, TextButton):
+/// Listener в споре жестов не участвует. С «Уменьшить движение» не проседает.
+class Press extends StatefulWidget {
+  const Press({super.key, required this.child, this.scale = .95});
+
+  final Widget child;
+  final double scale;
+
+  @override
+  State<Press> createState() => _PressState();
+}
+
+class _PressState extends State<Press> {
+  bool _down = false;
+
+  void _set(bool v) => v != _down ? setState(() => _down = v) : null;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return Listener(
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        scale: _down ? widget.scale : 1,
+        duration: Duration(milliseconds: _down ? 110 : 340),
+        curve: _down ? Curves.easeOut : Motion.pop,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 /// Кнопка-капсула. Material берётся только ради фокуса с клавиатуры и семантики, вид наш.
 class Pill extends StatelessWidget {
   const Pill(this.label, {super.key, required this.onTap, this.primary = false});
@@ -27,7 +61,7 @@ class Pill extends StatelessWidget {
       splashFactory: NoSplash.splashFactory,
       elevation: const WidgetStatePropertyAll(0),
     );
-    return TextButton(style: style, onPressed: onTap, child: Text(label));
+    return Press(scale: .97, child: TextButton(style: style, onPressed: onTap, child: Text(label)));
   }
 }
 

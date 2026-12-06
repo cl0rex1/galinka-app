@@ -11,6 +11,7 @@ abstract final class Ic {
   static const pin = 'M9 4h6l-1 6 4 3v2H6v-2l4-3-1-6ZM12 15v5';
   static const bookmark = 'M6.5 4h11v16L12 16l-5.5 4V4Z';
   static const mute = 'M15 8.5V5l-5 4H6v6h4l5 4v-4.5M19 9l-4 6m0-6 4 6';
+  static const sound = 'M15 5l-5 4H6v6h4l5 4V5ZM18.5 9a4 4 0 0 1 0 6';
   static final at = '${_circle(12, 12, 4)}M16 8v5a2.5 2.5 0 0 0 5 0v-1a9 9 0 1 0-3.5 7.1';
   static const read = 'm2 13 4 4 8-9m-3 8 1 1 8-9';
   static const sent = 'm5 13 4 4 10-11';

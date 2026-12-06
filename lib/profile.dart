@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -33,22 +34,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final voices = [for (final m in widget.messages) if (m.wave != null) m];
     final members = demoContacts.take((c.members - 1).clamp(0, 5)).toList();
 
+    // Кнопка проседает под пальцем; у переключателя цвет перетекает, а иконка сменяется с пружинкой.
     Widget action(String icon, String label, VoidCallback onTap, {bool on = false}) => Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Material(
-              color: on ? p.acc.withValues(alpha: .16) : p.bubbleIn,
-              borderRadius: BorderRadius.circular(16),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: onTap,
-                child: SizedBox(
-                  height: 64,
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon24(icon, size: 22, color: on ? p.acc : p.text),
-                    const SizedBox(height: 4),
-                    Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: on ? p.acc : p.text)),
-                  ]),
+            child: Press(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 240),
+                curve: Motion.screen,
+                decoration: BoxDecoration(color: on ? p.acc.withValues(alpha: .16) : p.bubbleIn, borderRadius: BorderRadius.circular(16)),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    splashFactory: NoSplash.splashFactory,
+                    onTap: onTap,
+                    child: SizedBox(
+                      height: 64,
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 280),
+                          switchInCurve: Motion.pop,
+                          transitionBuilder: (child, a) => ScaleTransition(scale: Tween(begin: .6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: child)),
+                          child: Icon24(icon, key: ValueKey(icon), size: 22, color: on ? p.acc : p.text),
+                        ),
+                        const SizedBox(height: 4),
+                        AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 240),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: on ? p.acc : p.text),
+                          child: Text(label),
+                        ),
+                      ]),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -128,7 +146,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
               action(Ic.chats, 'Чат', () => Navigator.of(context).maybePop()),
-              action(Ic.mute, _muted ? 'Без звука' : 'Звук', () => setState(() => _muted = !_muted), on: _muted),
+              action(_muted ? Ic.mute : Ic.sound, _muted ? 'Без звука' : 'Звук', () {
+                HapticFeedback.selectionClick();
+                setState(() => _muted = !_muted);
+              }, on: _muted),
               // Поиск идёт в переписке: профиль закрывается и отдаёт ей команду.
               action(Ic.search, 'Поиск', () => Navigator.of(context).pop('search')),
             ]),
