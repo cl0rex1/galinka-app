@@ -270,7 +270,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (!(await started ?? false)) return;
     if (!send || ms < 1000) {
       await _recorder.cancel();
-      if (send && mounted) _toast('Слишком коротко');
+      // Запись стартует почти сразу, так что быстрое касание — это просто касание.
+      if (send && mounted) ms < 350 ? _toast('Удерживайте, чтобы записать', wide: true) : _toast('Слишком коротко');
       return;
     }
     final audio = await _recorder.stop();
@@ -756,7 +757,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         drag: _drag,
                         level: () => _wave.isEmpty ? 0 : _wave.last,
                         onSend: () => _rec ? _recStop(send: true) : _send(),
-                        onTapMic: () => _toast('Удерживайте, чтобы записать'),
+                        onTapMic: () => _toast('Удерживайте, чтобы записать', wide: true),
                         onDown: () => _mic(),
                         onUp: () => _rec && !_locked ? _recStop(send: false) : _micOff(),
                         onStart: _recStart,

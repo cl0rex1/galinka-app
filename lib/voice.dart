@@ -210,6 +210,9 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
 }
 
 /// Круглая кнопка поля ввода: стрелка, когда есть текст; иначе микрофон.
+/// Отмена записи: кнопка краснеет, когда её тянут к порогу.
+const _danger = Color(0xFFFF453A);
+
 /// Удержание микрофона пишет голосовое: влево — отмена, вверх — запись без рук.
 class MicButton extends StatelessWidget {
   const MicButton({
@@ -244,6 +247,9 @@ class MicButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal, arrow = hasText || locked;
     final lift = recording && !locked ? drag : Offset.zero;
+    // Тянут влево — кнопка краснеет к порогу отмены: предупреждение до того, как запись пропадёт.
+    final cancel = (-lift.dx / cancelAt).clamp(0.0, 1.0), red = Curves.easeIn.transform(cancel);
+    final tint = Color.lerp(p.acc, _danger, red)!, icon = arrow ? Ic.send : Ic.mic;
     return RawGestureDetector(
       gestures: {
         TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
@@ -253,7 +259,7 @@ class MicButton extends StatelessWidget {
         // В закреплённой записи кнопка — только «Отправить»: долгое нажатие на неё начинало новую запись и стирало эту.
         if (!hasText && !locked)
           LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-            () => LongPressGestureRecognizer(duration: const Duration(milliseconds: 180)),
+            () => LongPressGestureRecognizer(duration: const Duration(milliseconds: 40)),
             (r) => r
               ..onLongPressDown = ((_) => onDown?.call())
               ..onLongPressCancel = onUp
@@ -300,10 +306,15 @@ class MicButton extends StatelessWidget {
                   right: -58,
                   bottom: -58,
                   child: IgnorePointer(
-                    child: AnimatedOpacity(
-                      opacity: recording ? 1 : 0,
-                      duration: const Duration(milliseconds: 300),
-                      child: recording ? RecordBlob(level: level, color: p.acc) : const SizedBox(),
+                    child: AnimatedScale(
+                      scale: recording ? 1 : .3,
+                      duration: const Duration(milliseconds: 420),
+                      curve: Motion.pop,
+                      child: AnimatedOpacity(
+                        opacity: recording ? 1 : 0,
+                        duration: const Duration(milliseconds: 260),
+                        child: recording ? RecordBlob(level: level, color: tint) : const SizedBox(),
+                      ),
                     ),
                   ),
                 ),
@@ -319,15 +330,11 @@ class MicButton extends StatelessWidget {
                 width: 44,
                 height: 44,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: p.acc,
-                  shape: BoxShape.circle,
-
-                ),
+                decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),
                   transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
-                  child: Icon24(arrow ? Ic.send : Ic.mic, key: ValueKey(arrow), color: p.onAcc, stroke: arrow ? 2.2 : 1.8),
+                  child: Icon24(icon, key: ValueKey(icon), color: red > .5 ? Colors.white : p.onAcc, stroke: arrow ? 2.2 : 1.8),
                 ),
               ),
             ),
@@ -532,7 +539,10 @@ class RecordBlob extends StatefulWidget {
 
 class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
-  double _t = 0, _level = 0;
+  double _t = 0, _level = 0, _last = -1;
+
+  /// Кольца: (когда родилось, насколько яркое).
+  final _rings = <(double, double)>[];
 
   @override
   void initState() {
@@ -541,9 +551,16 @@ class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateM
       setState(() {
         _t = elapsed.inMicroseconds / 1e6;
         _level += (widget.level() - _level) * .18; // сглаживание: пятно не дёргается от каждого скачка
+        if (_t - _last > 1.1 - .75 * _level) {
+          _last = _t;
+          _rings.add((_t, .3 + .7 * _level));
+        }
+        _rings.removeWhere((r) => _t - r.$1 > _RecordBlobState.ringLife);
       });
     })..start();
   }
+
+  static const ringLife = 1.3;
 
   @override
   void dispose() {
@@ -552,14 +569,15 @@ class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateM
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: _BlobPainter(_t, _level, widget.color));
+  Widget build(BuildContext context) => CustomPaint(painter: _BlobPainter(_t, _level, widget.color, _rings));
 }
 
 class _BlobPainter extends CustomPainter {
-  _BlobPainter(this.t, this.level, this.color);
+  _BlobPainter(this.t, this.level, this.color, this.rings);
 
   final double t, level;
   final Color color;
+  final List<(double, double)> rings;
 
   Path _blob(Offset c, double r, double wobble, double speed, int seed) {
     final path = Path();
@@ -577,6 +595,17 @@ class _BlobPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero), base = size.shortestSide / 2;
+    for (final (born, strength) in rings) {
+      final q = Curves.easeOut.transform(((t - born) / _RecordBlobState.ringLife).clamp(0.0, 1.0));
+      canvas.drawCircle(
+        c,
+        base * (.42 + .58 * q),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2 - 1.4 * q
+          ..color = color.withValues(alpha: .45 * strength * (1 - q)),
+      );
+    }
     // Мягкий ореол
     canvas.drawCircle(
       c,
