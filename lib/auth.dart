@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'guide.dart';
 import 'home.dart';
+import 'session.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -330,6 +331,7 @@ class _DoneScreenState extends State<DoneScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    Session.enter();
     Future.delayed(const Duration(milliseconds: 2300), () {
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(riseRoute(widget.register ? const GuideScreen() : const HomeScreen()), (_) => false);

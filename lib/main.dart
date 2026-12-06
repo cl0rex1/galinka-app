@@ -6,7 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'appearance.dart';
 import 'crash.dart';
+import 'home.dart';
 import 'intro.dart';
+import 'session.dart';
 
 /// `--dart-define=FORCE_INTRO=true` показывает вступление каждый раз — для проверки.
 const _forceIntro = bool.fromEnvironment('FORCE_INTRO');
@@ -42,10 +44,11 @@ Future<void> main() async {
   await Crash.install();
   if (_frameStats) _measureFrames();
   final prefs = SharedPreferencesAsync();
-  final (seen, appearance) = await (prefs.getBool(_introSeenKey), Appearance.load()).wait;
+  final (seen, appearance, signedIn) = await (prefs.getBool(_introSeenKey), Appearance.load(), Session.load()).wait;
   runApp(GalinkaApp(
     appearance: appearance,
     firstLaunch: _forceIntro || !(seen ?? false),
+    signedIn: signedIn && !_forceIntro,
     ready: _load(),
     onIntroSeen: () => prefs.setBool(_introSeenKey, true),
   ));
@@ -56,10 +59,14 @@ Future<void> main() async {
 Future<void> _load() async {}
 
 class GalinkaApp extends StatelessWidget {
-  const GalinkaApp({super.key, required this.appearance, required this.firstLaunch, required this.ready, required this.onIntroSeen});
+  const GalinkaApp(
+      {super.key, required this.appearance, required this.firstLaunch, required this.signedIn, required this.ready, required this.onIntroSeen});
 
   final Appearance appearance;
   final bool firstLaunch;
+
+  /// Уже входил или выбрал «Без входа» — сразу чаты, без вступления.
+  final bool signedIn;
   final Future<void> ready;
   final VoidCallback onIntroSeen;
 
@@ -90,7 +97,7 @@ class GalinkaApp extends StatelessWidget {
           highlightColor: Colors.transparent,
           textSelectionTheme: TextSelectionThemeData(cursorColor: p.text, selectionColor: p.acc.withValues(alpha: .35), selectionHandleColor: p.acc),
         ),
-        home: IntroScreen(firstLaunch: firstLaunch, ready: ready, onSeen: onIntroSeen),
+        home: signedIn ? const HomeScreen() : IntroScreen(firstLaunch: firstLaunch, ready: ready, onSeen: onIntroSeen),
       ),
     );
   }

@@ -4,9 +4,11 @@ import 'appearance.dart';
 import 'crash.dart';
 import 'guide.dart';
 import 'icons.dart';
+import 'intro.dart';
+import 'session.dart';
 import 'widgets.dart';
 
-/// Настройки. ponytail: пока только «Оформление»; остальные разделы — с подключением к серверу.
+/// Настройки: оформление, журнал ошибок, выход. ponytail: остальные разделы — с подключением к серверу.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -20,7 +22,7 @@ class SettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
             child: Row(children: [
               IconButton(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
-              Text('Оформление', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text)),
+              Text('Настройки', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text)),
             ]),
           ),
           const Expanded(
@@ -30,6 +32,8 @@ class SettingsScreen extends StatelessWidget {
                 AppearancePicker(center: false),
                 SizedBox(height: 32),
                 _CrashLog(),
+                SizedBox(height: 32),
+                _SignOut(),
               ]),
             ),
           ),
@@ -80,4 +84,21 @@ class _Boom extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => throw StateError('Проверка экрана сбоя');
+}
+
+/// «Выйти»: следующий запуск снова начнётся со вступления. Сейчас тоже возвращает к нему.
+class _SignOut extends StatelessWidget {
+  const _SignOut();
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.centerLeft,
+        child: QuietButton('Выйти', onTap: () {
+          Session.leave();
+          Navigator.of(context).pushAndRemoveUntil(
+            riseRoute(IntroScreen(firstLaunch: false, ready: Future.value(), onSeen: () {})),
+            (_) => false,
+          );
+        }),
+      );
 }

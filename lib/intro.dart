@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'auth.dart';
 import 'home.dart';
 import 'logo.dart';
+import 'session.dart';
 import 'appearance.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -301,6 +302,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
 
   void _guest() {
     if (_busy || !_entry) return;
+    Session.enter();
     Navigator.of(context).pushAndRemoveUntil(riseRoute(const HomeScreen()), (_) => false);
   }
 
