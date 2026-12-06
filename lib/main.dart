@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'appearance.dart';
+import 'crash.dart';
 import 'intro.dart';
 
 /// `--dart-define=FORCE_INTRO=true` показывает вступление каждый раз — для проверки.
@@ -38,6 +39,7 @@ void _measureFrames() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Crash.install();
   if (_frameStats) _measureFrames();
   final prefs = SharedPreferencesAsync();
   final (seen, appearance) = await (prefs.getBool(_introSeenKey), Appearance.load()).wait;

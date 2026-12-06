@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
+import 'crash.dart';
 import 'guide.dart';
 import 'icons.dart';
+import 'widgets.dart';
 
 /// Настройки. ponytail: пока только «Оформление»; остальные разделы — с подключением к серверу.
 class SettingsScreen extends StatelessWidget {
@@ -24,11 +26,58 @@ class SettingsScreen extends StatelessWidget {
           const Expanded(
             child: SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(24, 16, 24, 32),
-              child: AppearancePicker(center: false),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                AppearancePicker(center: false),
+                SizedBox(height: 32),
+                _CrashLog(),
+              ]),
             ),
           ),
         ]),
       ),
     );
   }
+}
+
+/// `--dart-define=CRASH_TEST=true`: кнопка, которая роняет экран, — проверить экран сбоя и журнал.
+const _crashTest = bool.fromEnvironment('CRASH_TEST');
+
+/// Журнал ошибок: сколько записей, скопировать отчёт для поддержки, очистить.
+class _CrashLog extends StatelessWidget {
+  const _CrashLog();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return ValueListenableBuilder(
+      valueListenable: Crash.log,
+      builder: (context, log, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Журнал ошибок', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2)),
+        const SizedBox(height: 6),
+        Text(
+          log.isEmpty ? 'Ошибок не было' : 'Записей: ${log.length}, последняя ${log.last.substring(0, 16).replaceFirst('T', ' в ')}',
+          style: TextStyle(fontSize: 15, color: p.text),
+        ),
+        if (log.isNotEmpty || _crashTest)
+          Wrap(spacing: 4, children: [
+            if (log.isNotEmpty) ...[
+              QuietButton('Скопировать отчёт', onTap: () async {
+                await Crash.copy();
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Отчёт скопирован')));
+              }),
+              QuietButton('Очистить', onTap: Crash.clear),
+            ],
+            if (_crashTest)
+              QuietButton('Проверить сбой', onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _Boom()))),
+          ]),
+      ]),
+    );
+  }
+}
+
+class _Boom extends StatelessWidget {
+  const _Boom();
+
+  @override
+  Widget build(BuildContext context) => throw StateError('Проверка экрана сбоя');
 }
