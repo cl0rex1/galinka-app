@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import 'appearance.dart';
+import 'icons.dart';
 import 'widgets.dart';
 
 /// Доступа к микрофону нет: шторка показывает, какой тумблер включить, и ведёт прямо в настройки Galinka.
@@ -38,23 +43,73 @@ Future<void> showMicAccess(BuildContext context) {
   );
 }
 
-/// Запись настоящих Настроек iOS: тумблер включается, держится, выключается — по кругу.
-/// Тумблер из видео узнаётся с первого взгляда, нарисованный — нет. С «Уменьшить движение» — один кадр «включено».
-class _ToggleHint extends StatelessWidget {
+/// Строка как в Настройках: иконка, «Микрофон» и тумблер, который сам включается и выключается.
+/// На iOS тумблер — настоящий системный UISwitch (AppDelegate.swift), он и выглядит, и движется как в Настройках;
+/// в вебе — обычный Switch в зелёном. С «Уменьшить движение» просто включён.
+class _ToggleHint extends StatefulWidget {
   const _ToggleHint();
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        label: 'Подсказка: включите тумблер «Микрофон»',
-        excludeSemantics: true,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Image.asset(
-            MediaQuery.disableAnimationsOf(context) ? 'assets/hints/mic-toggle-on.png' : 'assets/hints/mic-toggle.webp',
-            width: double.infinity,
-            fit: BoxFit.fitWidth,
-            gaplessPlayback: true,
+  State<_ToggleHint> createState() => _ToggleHintState();
+}
+
+class _ToggleHintState extends State<_ToggleHint> {
+  static final _native = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  Timer? _timer;
+  int _tick = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Тот же ритм, что у нативного: цикл 3 с, включён дольше.
+    if (!_native) _timer = Timer.periodic(const Duration(milliseconds: 200), (_) => setState(() => _tick = (_tick + 1) % 15));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, still = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label: 'Подсказка: включите тумблер «Микрофон»',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+        decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(18)),
+        child: Row(children: [
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: p.acc.withValues(alpha: .14), borderRadius: BorderRadius.circular(8)),
+            child: Icon24(Ic.mic, size: 20, color: p.acc),
           ),
-        ),
-      );
+          const SizedBox(width: 12),
+          Expanded(child: Text('Микрофон', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: p.text))),
+          SizedBox(
+            width: 64,
+            height: 40,
+            child: _native
+                ? UiKitView(
+                    viewType: 'galinka/hint-switch',
+                    creationParams: {'still': still},
+                    creationParamsCodec: const StandardMessageCodec(),
+                  )
+                : IgnorePointer(
+                    child: Switch(
+                      value: still || (_tick >= 4 && _tick < 13),
+                      onChanged: (_) {},
+                      activeTrackColor: const Color(0xFF34C759), // зелёный тумблера iOS
+                      activeThumbColor: Colors.white,
+                    ),
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
 }
