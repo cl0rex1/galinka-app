@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'auth.dart';
+import 'home.dart';
 import 'logo.dart';
 import 'appearance.dart';
 import 'theme.dart';
@@ -298,6 +299,11 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
     _finish();
   }
 
+  void _guest() {
+    if (_busy || !_entry) return;
+    Navigator.of(context).pushAndRemoveUntil(riseRoute(const HomeScreen()), (_) => false);
+  }
+
   /// Камера пролетает сквозь логотип, и из глубины прилетает окно входа или регистрации.
   Future<void> _enter(bool register) async {
     if (_busy || !_entry) return;
@@ -361,6 +367,9 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                     Pill('Регистрация', primary: true, onTap: () => _enter(true)),
                     const SizedBox(height: 10),
                     Pill('Вход', onTap: () => _enter(false)),
+                    const SizedBox(height: 4),
+                    // Сразу к чатам, без почты, пароля и гайда.
+                    QuietButton('Без входа', onTap: _guest),
                   ]),
                 ),
               ),
