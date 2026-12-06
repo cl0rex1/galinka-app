@@ -162,6 +162,11 @@ class _AttachState extends State<_Attach> {
   /// iOS «Выбранные фото»: видна только часть галереи, можно добавить ещё.
   bool _limited = false;
 
+  /// Галерея подгружается порциями по мере прокрутки: тысячи снимков не читаются разом.
+  static const _page = 120;
+  AssetPathEntity? _album;
+  bool _end = true, _paging = false;
+
   /// Вернулись из настроек — доступ мог появиться или пропасть.
   AppLifecycleListener? _life;
 
@@ -193,16 +198,37 @@ class _AttachState extends State<_Attach> {
             : null;
       }
       final all = await PhotoManager.getAssetPathList(onlyAll: true, type: RequestType.image);
-      final assets = all.isEmpty ? <AssetEntity>[] : await all.first.getAssetListRange(start: 0, end: 90);
+      // Перечитываем столько, сколько уже было видно: выбор из дальних порций не теряется.
+      final want = math.max(_page, _items.length);
+      final assets = all.isEmpty ? <AssetEntity>[] : await all.first.getAssetListRange(start: 0, end: want);
       if (!mounted) return;
       setState(() {
         _access = true;
+        _album = all.firstOrNull;
+        _end = assets.length < want;
         _limited = state == PermissionState.limited;
         _items = assets;
         _picked.retainWhere(assets.contains); // снимок, к которому закрыли доступ, не отправится
       });
     } catch (_) {
       if (mounted) setState(() => _access = false);
+    }
+  }
+
+  Future<void> _more() async {
+    if (_end || _paging || _album == null) return;
+    _paging = true;
+    try {
+      final start = _items.length, next = await _album!.getAssetListRange(start: start, end: start + _page);
+      if (!mounted || _items.length != start) return; // пока читали, галерею перечитали
+      setState(() {
+        _items = [..._items, ...next];
+        _end = next.length < _page;
+      });
+    } catch (_) {
+      _end = true;
+    } finally {
+      _paging = false;
     }
   }
 
@@ -298,6 +324,7 @@ class _AttachState extends State<_Attach> {
             );
           }
           final i = cell - (_access == false || _limited ? 2 : 1), item = _items[i];
+          if (i > _items.length - 40) _more();
           final n = _picked.indexOf(item) + 1;
           return Semantics(
             button: true,
@@ -376,7 +403,14 @@ class _Thumb extends StatefulWidget {
 }
 
 class _ThumbState extends State<_Thumb> {
-  late final _bytes = widget.asset.thumbnailDataWithSize(const ThumbnailSize.square(300));
+  static final _cache = <String, Future<Uint8List?>>{};
+
+  late final Future<Uint8List?> _bytes = () {
+    final id = widget.asset.id, hit = _cache.remove(id) ?? widget.asset.thumbnailDataWithSize(const ThumbnailSize.square(300), quality: 85);
+    _cache[id] = hit; // в конец: давно не виденные уходят первыми
+    if (_cache.length > 400) _cache.remove(_cache.keys.first);
+    return hit;
+  }();
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
