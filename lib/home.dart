@@ -652,7 +652,7 @@ class SlideRoute<T> extends PageRoute<T> {
   @override
   Duration get transitionDuration => const Duration(milliseconds: 320);
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 260);
+  Duration get reverseTransitionDuration => transitionDuration; // назад тем же ходом, что и вперёд
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) => page;
@@ -712,13 +712,13 @@ class SlideRoute<T> extends PageRoute<T> {
     if (velocity > 700 || (velocity > -700 && c.value < .6)) {
       nav.pop();
       if (c.isAnimating) {
-        c.animateBack(0, duration: Duration(milliseconds: (300 * c.value).round()), curve: Curves.easeOut);
+        c.animateBack(0, duration: Duration(milliseconds: (320 * c.value).round()), curve: Motion.slide);
       }
     } else {
       c.animateTo(
         1,
-        duration: Duration(milliseconds: (300 * (1 - c.value)).round()),
-        curve: Curves.easeOut,
+        duration: Duration(milliseconds: (320 * (1 - c.value)).round()),
+        curve: Motion.slide,
       );
     }
     if (!c.isAnimating) return nav.didStopUserGesture();
