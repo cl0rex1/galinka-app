@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -611,10 +612,7 @@ class RecordBlob extends StatefulWidget {
 
 class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
-  double _t = 0, _level = 0, _last = -1;
-
-  /// Кольца: (когда родилось, насколько яркое).
-  final _rings = <(double, double)>[];
+  double _t = 0, _level = 0;
 
   @override
   void initState() {
@@ -623,16 +621,9 @@ class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateM
       setState(() {
         _t = elapsed.inMicroseconds / 1e6;
         _level += (widget.level() - _level) * .18; // сглаживание: пятно не дёргается от каждого скачка
-        if (_t - _last > 1.1 - .75 * _level) {
-          _last = _t;
-          _rings.add((_t, .3 + .7 * _level));
-        }
-        _rings.removeWhere((r) => _t - r.$1 > _RecordBlobState.ringLife);
       });
     })..start();
   }
-
-  static const ringLife = 1.3;
 
   @override
   void dispose() {
@@ -641,15 +632,14 @@ class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateM
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: _BlobPainter(_t, _level, widget.color, _rings));
+  Widget build(BuildContext context) => CustomPaint(painter: _BlobPainter(_t, _level, widget.color));
 }
 
 class _BlobPainter extends CustomPainter {
-  _BlobPainter(this.t, this.level, this.color, this.rings);
+  _BlobPainter(this.t, this.level, this.color);
 
   final double t, level;
   final Color color;
-  final List<(double, double)> rings;
 
   Path _blob(Offset c, double r, double wobble, double speed, int seed) {
     final path = Path();
@@ -667,17 +657,6 @@ class _BlobPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero), base = size.shortestSide / 2;
-    for (final (born, strength) in rings) {
-      final q = Curves.easeOut.transform(((t - born) / _RecordBlobState.ringLife).clamp(0.0, 1.0));
-      canvas.drawCircle(
-        c,
-        base * (.42 + .58 * q),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2 - 1.4 * q
-          ..color = color.withValues(alpha: .45 * strength * (1 - q)),
-      );
-    }
     // Мягкий ореол
     canvas.drawCircle(
       c,
@@ -694,136 +673,74 @@ class _BlobPainter extends CustomPainter {
   bool shouldRepaint(_BlobPainter old) => true;
 }
 
-/// Пока пишется голосовое, по чату от кнопки микрофона поднимаются светящиеся пузыри
-/// и расходятся волны света. Громче голос — пузыри крупнее и чаще, волны ярче.
-/// Только рисует: касания проходят насквозь.
-class VoiceAura extends StatefulWidget {
-  const VoiceAura({super.key, required this.level, required this.color});
+/// Пока пишется голосовое, лента чата ходит волнами, как простыня, которую встряхивают:
+/// складки бегут снизу, от микрофона, вверх. Громче голос — сильнее встряхивание; в тишине
+/// полотно почти успокаивается, после записи плавно затихает. Шейдер — shaders/cloth.frag.
+class ClothWave extends StatefulWidget {
+  const ClothWave({super.key, required this.active, required this.level, required this.child});
+
+  final bool active;
 
   /// Громкость 0…1, опрашивается каждый кадр.
   final double Function() level;
-  final Color color;
+  final Widget child;
 
   @override
-  State<VoiceAura> createState() => _VoiceAuraState();
+  State<ClothWave> createState() => _ClothWaveState();
 }
 
-class _AuraBubble {
-  _AuraBubble(this.p, this.v, this.r, this.born, this.life, this.phase);
-  Offset p;
-  final Offset v;
-  final double r, born, life, phase;
-}
-
-class _VoiceAuraState extends State<VoiceAura> with SingleTickerProviderStateMixin {
+class _ClothWaveState extends State<ClothWave> with SingleTickerProviderStateMixin {
+  // Шейдеры для ImageFilter есть только у Impeller (iOS, Android); в вебе лента просто стоит.
+  static final Future<ui.FragmentProgram>? _program = kIsWeb ? null : ui.FragmentProgram.fromAsset('shaders/cloth.frag');
+  ui.FragmentShader? _shader;
   late final Ticker _ticker;
-  final _rnd = math.Random();
-  final _bubbles = <_AuraBubble>[];
-  final _waves = <(double, double)>[]; // (когда родилась, яркость)
-  double _t = 0, _dt = 0, _level = 0, _nextBubble = 0, _lastWave = -9;
-  Size _size = Size.zero;
-
-  static const waveLife = 1.8;
+  double _t = 0, _amp = 0, _last = 0;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker((elapsed) {
-      final t = elapsed.inMicroseconds / 1e6;
-      _dt = (t - _t).clamp(0.0, .05);
-      _t = t;
-      _step();
-      setState(() {});
-    })..start();
+    _program?.then((p) => mounted ? setState(() => _shader = p.fragmentShader()) : null).ignore();
+    _ticker = createTicker(_tick);
+    if (widget.active) _ticker.start();
   }
 
-  Offset get _origin => Offset(_size.width - 34, _size.height + 18);
+  @override
+  void didUpdateWidget(ClothWave old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !_ticker.isActive) {
+      _last = 0;
+      _ticker.start();
+    }
+  }
 
-  void _step() {
-    if (_size.isEmpty) return;
-    _level += (widget.level() - _level) * .2;
-    // Пузыри: чаще, когда голос громче.
-    if (_t >= _nextBubble) {
-      _nextBubble = _t + .5 - .38 * _level + _rnd.nextDouble() * .15;
-      final a = -math.pi / 2 - .15 - _rnd.nextDouble() * 1.0; // вверх и влево, веером
-      final speed = (70 + _rnd.nextDouble() * 90) * (1 + .8 * _level);
-      _bubbles.add(_AuraBubble(
-        _origin + Offset(_rnd.nextDouble() * 40 - 20, 0),
-        Offset(math.cos(a), math.sin(a)) * speed,
-        9 + _rnd.nextDouble() * 20 + 10 * _level,
-        _t,
-        3 + _rnd.nextDouble() * 2,
-        _rnd.nextDouble() * math.pi * 2,
-      ));
+  void _tick(Duration elapsed) {
+    final now = elapsed.inMicroseconds / 1e6, dt = (now - _last).clamp(0.0, .05);
+    _last = now;
+    _t += dt;
+    // Всплеск голоса встряхивает быстро, затихает полотно медленно — как настоящая ткань.
+    final target = widget.active ? math.max(.12, math.min(1.0, widget.level() * 1.3)) : 0.0;
+    _amp += (target - _amp) * (target > _amp ? .25 : .045);
+    if (!widget.active && _amp < .004) {
+      _amp = 0;
+      _ticker.stop();
     }
-    for (final b in _bubbles) {
-      b.p += b.v * _dt;
-    }
-    _bubbles.removeWhere((b) => _t - b.born > b.life || b.p.dy < -60);
-    // Волна на всплеске голоса, и тихая — раз в пару секунд, чтобы экран не замирал.
-    if ((_level > .42 && _t - _lastWave > .35) || _t - _lastWave > 2.2) {
-      _lastWave = _t;
-      _waves.add((_t, _level > .42 ? .4 + .6 * _level : .3));
-    }
-    _waves.removeWhere((w) => _t - w.$1 > waveLife);
+    setState(() {});
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _shader?.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-        _size = c.biggest;
-        return CustomPaint(size: _size, painter: _AuraPainter(this));
-      });
-}
-
-class _AuraPainter extends CustomPainter {
-  _AuraPainter(this.s);
-  final _VoiceAuraState s;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = s.widget.color, o = s._origin, t = s._t, lv = s._level;
-    final far = math.sqrt(size.width * size.width + size.height * size.height);
-    canvas.clipRect(Offset.zero & size);
-    // Подсветка снизу справа, от кнопки.
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..shader = RadialGradient(colors: [c.withValues(alpha: .06 + .12 * lv), c.withValues(alpha: 0)])
-          .createShader(Rect.fromCircle(center: o, radius: far * .75)),
-    );
-    // Волны: широкий мягкий след и тонкий край.
-    for (final (born, strength) in s._waves) {
-      final q = ((t - born) / _VoiceAuraState.waveLife).clamp(0.0, 1.0), e = Curves.easeOutCubic.transform(q);
-      final r = 40 + (far * 1.05 - 40) * e, a = strength * (1 - q);
-      canvas
-        ..drawCircle(o, r, Paint()..style = PaintingStyle.stroke..strokeWidth = 26 * (1 - q) + 6..color = c.withValues(alpha: .07 * a))
-        ..drawCircle(o, r, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.4..color = c.withValues(alpha: .28 * a));
-    }
-    // Пузыри: светящаяся середина, тонкий ободок и блик, покачиваются и дышат в такт голосу.
-    for (final b in s._bubbles) {
-      final age = t - b.born, q = age / b.life;
-      final a = math.min(1.0, age / .35) * (q > .65 ? (1 - q) / .35 : 1);
-      if (a <= 0) continue;
-      final p = b.p + Offset(math.sin(age * 1.8 + b.phase) * 14, 0);
-      final r = b.r * (1 + .3 * lv * (.6 + .4 * math.sin(t * 7 + b.phase)));
-      canvas
-        ..drawCircle(p, r * 1.9, Paint()..shader = RadialGradient(colors: [c.withValues(alpha: (.10 + .16 * lv) * a), c.withValues(alpha: 0)])
-            .createShader(Rect.fromCircle(center: p, radius: r * 1.9)))
-        ..drawCircle(p, r, Paint()..shader = RadialGradient(
-              center: const Alignment(-.3, -.35),
-              colors: [c.withValues(alpha: .34 * a), c.withValues(alpha: .12 * a), c.withValues(alpha: .04 * a)],
-              stops: const [0, .7, 1],
-            ).createShader(Rect.fromCircle(center: p, radius: r)))
-        ..drawCircle(p, r, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.1..color = Colors.white.withValues(alpha: .28 * a))
-        ..drawCircle(p + Offset(-r * .38, -r * .38), r * .2, Paint()..color = Colors.white.withValues(alpha: .4 * a));
-    }
+  Widget build(BuildContext context) {
+    final sh = _shader;
+    if (sh == null || _amp <= 0 || MediaQuery.disableAnimationsOf(context)) return widget.child;
+    sh
+      ..setFloat(2, _t)
+      ..setFloat(3, _amp);
+    return ImageFiltered(imageFilter: ui.ImageFilter.shader(sh), child: widget.child);
   }
-
-  @override
-  bool shouldRepaint(_AuraPainter old) => true;
 }
