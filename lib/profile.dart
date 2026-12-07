@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -7,6 +6,7 @@ import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
 import 'icons.dart';
+import 'prefs.dart';
 import 'theme.dart';
 import 'viewer.dart';
 import 'voice.dart';
@@ -151,7 +151,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Row(children: [
               action(Ic.chats, 'Чат', () => Navigator.of(context).maybePop()),
               action(_muted ? Ic.mute : Ic.sound, _muted ? 'Без звука' : 'Звук', () {
-                HapticFeedback.selectionClick();
+                Haptic.selectionClick();
                 setState(() => _muted = !_muted);
               }, on: _muted),
               // Поиск идёт в переписке: профиль закрывается и отдаёт ей команду.

@@ -1,12 +1,12 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'icons.dart';
+import 'prefs.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -46,9 +46,9 @@ class _MenuRoute extends PopupRoute<String> {
   @override
   String? get barrierLabel => null;
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 420);
+  Duration get transitionDuration => Duration(milliseconds: Prefs.i.still ? 0 : 420);
   @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 240);
+  Duration get reverseTransitionDuration => Duration(milliseconds: Prefs.i.still ? 0 : 240);
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) =>
@@ -109,7 +109,7 @@ class _Menu extends StatelessWidget {
     final left = out ? null : rect.left + inset, right = out ? size.width - rect.right : null;
     final nav = Navigator.of(context);
     void pop([String? pick]) {
-      if (pick != null) HapticFeedback.selectionClick();
+      if (pick != null) Haptic.selectionClick();
       nav.pop(pick);
     }
 

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'attach.dart';
 import 'icons.dart';
+import 'prefs.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -35,7 +36,7 @@ class PhotoTile extends StatelessWidget {
 }
 
 Future<void> openPhotos(BuildContext context, List<Object> photos, int index) {
-  HapticFeedback.selectionClick();
+  Haptic.selectionClick();
   return Navigator.of(context).push(PageRouteBuilder(
     opaque: false,
     transitionDuration: const Duration(milliseconds: 320),

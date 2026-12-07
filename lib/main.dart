@@ -8,6 +8,7 @@ import 'appearance.dart';
 import 'crash.dart';
 import 'home.dart';
 import 'intro.dart';
+import 'prefs.dart';
 import 'session.dart';
 
 /// `--dart-define=FORCE_INTRO=true` показывает вступление каждый раз — для проверки.
@@ -44,7 +45,7 @@ Future<void> main() async {
   await Crash.install();
   if (_frameStats) _measureFrames();
   final prefs = SharedPreferencesAsync();
-  final (seen, appearance, signedIn) = await (prefs.getBool(_introSeenKey), Appearance.load(), Session.load()).wait;
+  final (seen, appearance, signedIn, _) = await (prefs.getBool(_introSeenKey), Appearance.load(), Session.load(), Prefs.load()).wait;
   runApp(GalinkaApp(
     appearance: appearance,
     firstLaunch: _forceIntro || !(seen ?? false),
@@ -96,6 +97,14 @@ class GalinkaApp extends StatelessWidget {
           splashFactory: NoSplash.splashFactory,
           highlightColor: Colors.transparent,
           textSelectionTheme: TextSelectionThemeData(cursorColor: p.text, selectionColor: p.acc.withValues(alpha: .35), selectionHandleColor: p.acc),
+        ),
+        // «Меньше анимации» из настроек действует как системное «Уменьшение движения».
+        builder: (context, child) => ListenableBuilder(
+          listenable: Prefs.i,
+          builder: (context, _) {
+            final mq = MediaQuery.of(context);
+            return MediaQuery(data: mq.copyWith(disableAnimations: mq.disableAnimations || Prefs.i.reduceMotion), child: child!);
+          },
         ),
         home: signedIn ? const HomeScreen() : IntroScreen(firstLaunch: firstLaunch, ready: ready, onSeen: onIntroSeen),
       ),

@@ -1,13 +1,13 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'contacts.dart';
 import 'conversation.dart';
 import 'icons.dart';
+import 'prefs.dart';
 import 'search.dart';
 import 'settings.dart';
 import 'theme.dart';
@@ -141,6 +141,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Вправо — «Закрепить», дотянуть — прочитать. Влево — звук и удаление, дотянуть — в архив.
   Widget _row(ChatPreview c, bool last) {
     final p = context.pal;
+    final del = (icon: Ic.trash, label: 'Удалить', bg: p.text, fg: p.bg, onTap: () => _remove(c));
+    final arch = (icon: Ic.archive, label: 'В архив', bg: p.acc, fg: p.onAcc, onTap: () => _archive(c));
     return _SwipeRow(
       key: ValueKey(c.name),
       start: [
@@ -155,8 +157,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
       end: [
         (icon: c.muted ? Ic.sound : Ic.mute, label: c.muted ? 'Со звуком' : 'Без звука', bg: p.bubbleIn, fg: p.text, onTap: () => _put(c, c.copyWith(muted: !c.muted))),
-        (icon: Ic.trash, label: 'Удалить', bg: p.text, fg: p.bg, onTap: () => _remove(c)),
-        (icon: Ic.archive, label: 'В архив', bg: p.acc, fg: p.onAcc, onTap: () => _archive(c)),
+        // Крайняя кнопка срабатывает полным свайпом: какая — выбирается в настройках «Чатов».
+        ...Prefs.i.fullSwipeDeletes ? [arch, del] : [del, arch],
       ],
       child: _ChatRow(c, last: last),
     );
@@ -502,10 +504,10 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
     if (next > 0 && widget.start.isEmpty || next < 0 && widget.end.isEmpty) next = 0;
     next = next.clamp(-_width * .9, _width * .9);
     final open = _openAt(next).abs();
-    if (next.abs() >= open && _dx.abs() < open) HapticFeedback.selectionClick();
+    if (next.abs() >= open && _dx.abs() < open) Haptic.selectionClick();
     final armed = next.abs() > _width * .5;
     if (armed != _armed) {
-      armed ? HapticFeedback.mediumImpact() : HapticFeedback.selectionClick();
+      armed ? Haptic.mediumImpact() : Haptic.selectionClick();
       _armed = armed;
     }
     setState(() => _dx = next);
@@ -787,7 +789,7 @@ class SlideRoute<T> extends PageRoute<T> {
   @override
   bool get maintainState => true;
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 320);
+  Duration get transitionDuration => Duration(milliseconds: Prefs.i.still ? 0 : 320);
   @override
   Duration get reverseTransitionDuration => transitionDuration; // назад тем же ходом, что и вперёд
 

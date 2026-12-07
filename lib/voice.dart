@@ -8,11 +8,11 @@ import 'package:flutter/gestures.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'icons.dart';
+import 'prefs.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -135,8 +135,9 @@ String _label(double v) => '${v == v.roundToDouble() ? v.toInt() : v.toString().
 
 class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMixin {
   /// Скорость одна на все голосовые, как в других мессенджерах: включил 2× — следующее тоже 2×.
-  /// ponytail: живёт до перезапуска; сохранять в настройках, если попросят.
-  static double _speed = 1;
+  /// Запоминается; её же можно выбрать в настройках «Чатов».
+  static double get _speed => Prefs.i.voiceSpeed;
+  static set _speed(double v) => Prefs.i.set('voice_speed', v);
   static const _speeds = [1.0, 1.5, 2.0];
 
   late final AnimationController _c = AnimationController(vsync: this, duration: _demoLength)
@@ -187,7 +188,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
   }
 
   void _nextSpeed() {
-    HapticFeedback.selectionClick();
+    Haptic.selectionClick();
     setState(() => _speed = _speeds[(_speeds.indexOf(_speed) + 1) % _speeds.length]);
     final pl = _player;
     if (pl == null) {
@@ -441,16 +442,24 @@ class _LockPill extends StatefulWidget {
 }
 
 class _LockPillState extends State<_LockPill> with TickerProviderStateMixin {
-  late final _in = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))..forward();
-  late final _hint = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  late final _still = Prefs.i.still;
+  late final _in = AnimationController(vsync: this, duration: const Duration(milliseconds: 420), value: _still ? 1 : 0)..forward();
+  late final _hint = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+
   late final _lock = AnimationController(vsync: this, duration: const Duration(milliseconds: 620), value: widget.locked ? 1 : 0);
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_still) _hint.repeat();
+  }
 
   @override
   void didUpdateWidget(_LockPill old) {
     super.didUpdateWidget(old);
     if (widget.locked && !old.locked) {
       _hint.stop();
-      _lock.forward(from: 0);
+      Prefs.i.still ? _lock.value = 1 : _lock.forward(from: 0);
     }
   }
 
@@ -569,11 +578,15 @@ class _BinDropState extends State<BinDrop> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    if (Prefs.i.still) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? widget.onDone() : null);
+      return;
+    }
     _c
       ..addListener(() {
         if (!_thud && _c.value > .66) {
           _thud = true;
-          HapticFeedback.lightImpact(); // крышка захлопнулась
+          Haptic.lightImpact(); // крышка захлопнулась
         }
       })
       ..forward().whenComplete(() => mounted ? widget.onDone() : null);

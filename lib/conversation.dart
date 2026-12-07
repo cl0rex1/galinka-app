@@ -10,6 +10,7 @@ import 'attach.dart';
 import 'emoji.dart';
 import 'home.dart';
 import 'icons.dart';
+import 'prefs.dart';
 import 'message_menu.dart';
 import 'permission.dart';
 import 'profile.dart';
@@ -157,7 +158,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   bool get _picking => _picked.isNotEmpty;
 
   void _toggle(Msg m) {
-    HapticFeedback.selectionClick();
+    Haptic.selectionClick();
     setState(() => _picked.contains(m) ? _picked.remove(m) : _picked.add(m));
   }
 
@@ -336,7 +337,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   void _recStart() {
     if (_rec) return;
-    HapticFeedback.mediumImpact();
+    Haptic.mediumImpact();
     _wave.clear();
     _clock
       ..reset()
@@ -360,10 +361,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (!_rec || _locked) return;
     setState(() => _drag = Offset(o.dx.clamp(-200, 0), o.dy.clamp(-200, 0)));
     if (o.dx < -MicButton.cancelAt) {
-      HapticFeedback.lightImpact();
+      Haptic.lightImpact();
       _recStop(send: false, bin: true);
     } else if (o.dy < -MicButton.lockAt) {
-      HapticFeedback.selectionClick();
+      Haptic.selectionClick();
       setState(() => _locked = true);
     }
   }
@@ -406,7 +407,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   /// Долгое нажатие или правая кнопка мыши: меню над размытой лентой.
   Future<void> _menu(BuildContext bubbleContext, Msg m, Widget bubble) async {
-    HapticFeedback.mediumImpact();
+    Haptic.mediumImpact();
     final box = bubbleContext.findRenderObject()! as RenderBox;
     final route = messageMenuRoute(
       rect: box.localToGlobal(Offset.zero) & box.size,
@@ -881,8 +882,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                   showCursor: true,
                                   minLines: 1,
                                   maxLines: 5,
-                                  textInputAction: TextInputAction.send,
-                                  onSubmitted: (_) => _send(),
+                                  textInputAction: Prefs.i.enterSends ? TextInputAction.send : TextInputAction.newline,
+                                  onSubmitted: Prefs.i.enterSends ? (_) => _send() : null,
                                   onTap: _showKeyboard,
                                   style: TextStyle(fontSize: 15, color: p.text),
                                   cursorColor: p.text,
@@ -1112,7 +1113,7 @@ class _SwipeReplyState extends State<_SwipeReply> with SingleTickerProviderState
     if (_dx == 0 && _pull > -_deadZone) return;
     final was = _armed;
     setState(() => _dx = (_dx + d.primaryDelta! * (_armed ? .35 : 1)).clamp(-_limit, 0));
-    if (_armed != was) HapticFeedback.selectionClick();
+    if (_armed != was) Haptic.selectionClick();
   }
 
   void _end([DragEndDetails? _]) {
@@ -1179,7 +1180,8 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal, out = m.out;
     final fg = out ? p.onAcc : p.text, meta = out ? p.onAcc.withValues(alpha: .62) : p.text2;
-    final corner = Radius.circular(runEnd ? 5 : 20);
+    // Углы и размер текста — из «Оформления».
+    final r = Prefs.i.bubbleRadius, round = Radius.circular(r), corner = Radius.circular(runEnd ? math.min(5, r) : r);
     final metaRow = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1194,10 +1196,10 @@ class _Bubble extends StatelessWidget {
       decoration: BoxDecoration(
         color: out ? p.acc : p.bubbleIn,
         borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(20),
-          topRight: const Radius.circular(20),
-          bottomLeft: out ? const Radius.circular(20) : corner,
-          bottomRight: out ? corner : const Radius.circular(20),
+          topLeft: round,
+          topRight: round,
+          bottomLeft: out ? round : corner,
+          bottomRight: out ? corner : round,
         ),
       ),
       child: Column(
@@ -1253,7 +1255,7 @@ class _Bubble extends StatelessWidget {
           if (m.photos != null)
             Stack(
               children: [
-                ClipRRect(borderRadius: BorderRadius.circular(17), child: PhotoGrid(m.photos!)),
+                ClipRRect(borderRadius: BorderRadius.circular(math.max(0, r - 3)), child: PhotoGrid(m.photos!)),
                 // Время на снимке — на тёмной подложке.
                 Positioned(
                   right: 8,
@@ -1299,7 +1301,7 @@ class _Bubble extends StatelessWidget {
                     WidgetSpan(child: SizedBox(width: (out ? 62 : 42) + (m.edited ? 28 : 0), height: 12)),
                   ],
                 ),
-                style: TextStyle(fontSize: 15, height: 1.35, color: fg),
+                style: TextStyle(fontSize: Prefs.i.textSize, height: 1.35, color: fg),
               ),
               Positioned(right: 0, bottom: 0, child: metaRow),
             ],

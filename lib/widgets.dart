@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'icons.dart';
+import 'prefs.dart';
 import 'theme.dart';
 
 /// Кнопка чуть проседает под пальцем и пружинит обратно. Нажатие ловит сам ребёнок (InkWell, TextButton):
@@ -120,8 +121,8 @@ Route<T> arriveRoute<T>(Widget page, {bool reduce = false}) => PageRouteBuilder<
 
 /// Обычный переход: новый экран поднимается снизу.
 Route<T> riseRoute<T>(Widget page) => PageRouteBuilder<T>(
-      transitionDuration: const Duration(milliseconds: 550),
-      reverseTransitionDuration: const Duration(milliseconds: 300),
+      transitionDuration: Duration(milliseconds: Prefs.i.still ? 0 : 550),
+      reverseTransitionDuration: Duration(milliseconds: Prefs.i.still ? 0 : 300),
       pageBuilder: (_, _, _) => page,
       transitionsBuilder: (_, animation, _, child) {
         final c = CurvedAnimation(parent: animation, curve: Motion.screen);
@@ -264,6 +265,8 @@ class _ToastState extends State<_Toast> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    // «Меньше анимации»: уведомление сразу на месте, отсчёт идёт как обычно.
+    if (Prefs.i.still) _in.value = 1;
     _in.forward().whenComplete(() {
       if (!_closing) _clock.forward().whenComplete(close);
     });
@@ -274,7 +277,7 @@ class _ToastState extends State<_Toast> with TickerProviderStateMixin {
     _closing = true;
     _in.stop();
     _clock.stop();
-    await _out.forward();
+    if (!Prefs.i.still) await _out.forward();
     widget.onGone();
   }
 

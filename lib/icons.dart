@@ -43,6 +43,14 @@ abstract final class Ic {
   static const reply ='M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1';
   static const send = 'M12 19V5M6 11l6-6 6 6';
   static const palette = 'M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.9 1.4-1.9-.5-1.3.3-2.6 1.7-2.6H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5ZM7.5 11.5h.01M10 7.5h.01M15 8h.01';
+  static const bell = 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15ZM10 20.5a2.2 2.2 0 0 0 4 0';
+  static const shield = 'M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6Z';
+  static const phone = 'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3ZM11 18h2';
+  static final info = '${_circle(12, 12, 8.5)}M12 11v5.5M12 7.8h.01';
+  static const next = 'm9 5 7 7-7 7';
+  static const check = 'm5 12.5 4.5 4.5L19 7';
+  static const data = 'M4.5 6.5c0-1.7 3.4-3 7.5-3s7.5 1.3 7.5 3-3.4 3-7.5 3-7.5-1.3-7.5-3ZM4.5 6.5v11c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-11M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3';
+  static const logout = 'M10 4.5H5.5v15H10M14.5 8l4 4-4 4M18.5 12H9';
 }
 
 class Icon24 extends StatelessWidget {
