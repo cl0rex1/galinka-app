@@ -635,6 +635,12 @@ class _RecordBlobState extends State<RecordBlob> with SingleTickerProviderStateM
 }
 
 class _BlobPainter extends CustomPainter {
+  /// Псевдослучайное 0…1, одно и то же для тех же чисел: искрам не нужно хранить состояние.
+  static double _rnd(int i, int k) {
+    final x = math.sin(i * 127.1 + k * 311.7) * 43758.5453;
+    return x - x.floorToDouble();
+  }
+
   _BlobPainter(this.t, this.level, this.color);
 
   final double t, level;
@@ -681,18 +687,23 @@ class _BlobPainter extends CustomPainter {
       canvas.drawPath(ray, glow..color = color.withValues(alpha: .06 + .16 * level));
     }
 
-    // Искры: вылетают из кнопки по спирали и гаснут, с голосом их больше и летят дальше.
+    // Искры: у каждой свои направление, скорость, размер и яркость, и каждый вылет они новые.
+    // Вылетают рывками, быстро и с торможением, мерцают; с голосом их больше и летят дальше.
     glow.maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
-    for (var i = 0; i < 18; i++) {
-      final seed = i * 7.31;
-      final life = (t * (.35 + (i % 5) * .07) + seed) % 1;
-      final a = seed + t * (.4 + (i % 3) * .15) + life * 1.2;
-      final r = base * (.55 + life * (.6 + .9 * level));
-      final fade = math.sin(life * math.pi) * (i < 6 + 8 * level ? 1 : 0);
+    for (var i = 0; i < 22; i++) {
+      final rate = .3 + _rnd(i, 0) * .5;
+      final run = t * rate + _rnd(i, 1);
+      final k = run.floor(), life = run - k;
+      if (_rnd(i, k * 7 + 2) > .45 + .5 * level) continue; // в этот раз искра не вылетела
+      final a = _rnd(i, k * 7 + 3) * 2 * math.pi + life * (_rnd(i, k * 7 + 4) - .5) * 1.6;
+      final go = 1 - math.pow(1 - life, 2.4); // вылет с торможением
+      final r = base * (.5 + go * (.3 + _rnd(i, k * 7 + 5) * (.5 + .9 * level)));
+      final flicker = .65 + .35 * math.sin(t * (14 + 10 * _rnd(i, 6)) + i);
+      final fade = math.pow(1 - life, 1.5) * math.min(1, life * 8) * flicker;
       canvas.drawCircle(
         c + Offset(math.cos(a), math.sin(a)) * r,
-        1.2 + 1.8 * (1 - life),
-        glow..color = color.withValues(alpha: (.25 + .4 * level) * fade),
+        (.9 + 2.4 * _rnd(i, k * 7 + 6)) * (1 - .5 * life),
+        glow..color = color.withValues(alpha: ((.5 + .45 * level) * fade).clamp(0.0, 1.0)),
       );
     }
 
