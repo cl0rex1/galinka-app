@@ -9,6 +9,7 @@ import 'crash.dart';
 import 'home.dart';
 import 'intro.dart';
 import 'session.dart';
+import 'splash.dart';
 
 /// `--dart-define=FORCE_INTRO=true` показывает вступление каждый раз — для проверки.
 const _forceIntro = bool.fromEnvironment('FORCE_INTRO');
@@ -97,7 +98,10 @@ class GalinkaApp extends StatelessWidget {
           highlightColor: Colors.transparent,
           textSelectionTheme: TextSelectionThemeData(cursorColor: p.text, selectionColor: p.acc.withValues(alpha: .35), selectionHandleColor: p.acc),
         ),
-        home: signedIn ? const HomeScreen() : IntroScreen(firstLaunch: firstLaunch, ready: ready, onSeen: onIntroSeen),
+        // Первый запуск — большое вступление; дальше — короткая заставка перед чатами или кнопками входа.
+        home: firstLaunch && !signedIn
+            ? IntroScreen(firstLaunch: true, ready: ready, onSeen: onIntroSeen)
+            : LaunchSplash(child: signedIn ? const HomeScreen() : IntroScreen(firstLaunch: false, ready: ready, onSeen: onIntroSeen)),
       ),
     );
   }
