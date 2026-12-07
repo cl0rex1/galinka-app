@@ -673,11 +673,11 @@ class _BlobPainter extends CustomPainter {
   bool shouldRepaint(_BlobPainter old) => true;
 }
 
-/// Пока пишется голосовое, лента чата ходит волнами, как простыня, которую встряхивают:
-/// складки бегут снизу, от микрофона, вверх. Громче голос — сильнее встряхивание; в тишине
-/// полотно почти успокаивается, после записи плавно затихает. Шейдер — shaders/cloth.frag.
-class ClothWave extends StatefulWidget {
-  const ClothWave({super.key, required this.active, required this.level, required this.child});
+/// «Бас» под голосовое. В тишине лента стоит; на каждом ударе голоса — резком скачке громкости —
+/// она подаётся вперёд и пружинит, от микрофона прокатывается ударная волна, цвета на миг
+/// расслаиваются, телефон коротко толкает в руку. Сильнее удар — сильнее всё. Шейдер — shaders/bass.frag.
+class BassThump extends StatefulWidget {
+  const BassThump({super.key, required this.active, required this.level, required this.child});
 
   final bool active;
 
@@ -686,15 +686,18 @@ class ClothWave extends StatefulWidget {
   final Widget child;
 
   @override
-  State<ClothWave> createState() => _ClothWaveState();
+  State<BassThump> createState() => _BassThumpState();
 }
 
-class _ClothWaveState extends State<ClothWave> with SingleTickerProviderStateMixin {
+class _BassThumpState extends State<BassThump> with SingleTickerProviderStateMixin {
   // Шейдеры для ImageFilter есть только у Impeller (iOS, Android); в вебе лента просто стоит.
-  static final Future<ui.FragmentProgram>? _program = kIsWeb ? null : ui.FragmentProgram.fromAsset('shaders/cloth.frag');
+  static final Future<ui.FragmentProgram>? _program = kIsWeb ? null : ui.FragmentProgram.fromAsset('shaders/bass.frag');
   ui.FragmentShader? _shader;
   late final Ticker _ticker;
-  double _t = 0, _amp = 0, _last = 0;
+  double _t = 0, _last = 0, _fast = 0, _slow = 0, _kickAt = -9, _punch = 0, _punchV = 0;
+  final _waves = <(double, double)>[]; // (когда, сила)
+
+  static const _waveLife = .9, _waveSpeed = 1100.0;
 
   @override
   void initState() {
@@ -705,7 +708,7 @@ class _ClothWaveState extends State<ClothWave> with SingleTickerProviderStateMix
   }
 
   @override
-  void didUpdateWidget(ClothWave old) {
+  void didUpdateWidget(BassThump old) {
     super.didUpdateWidget(old);
     if (widget.active && !_ticker.isActive) {
       _last = 0;
@@ -714,14 +717,28 @@ class _ClothWaveState extends State<ClothWave> with SingleTickerProviderStateMix
   }
 
   void _tick(Duration elapsed) {
-    final now = elapsed.inMicroseconds / 1e6, dt = (now - _last).clamp(0.0, .05);
+    final now = elapsed.inMicroseconds / 1e6, dt = (now - _last).clamp(0.0, .033);
     _last = now;
     _t += dt;
-    // Всплеск голоса встряхивает быстро, затихает полотно медленно — как настоящая ткань.
-    final target = widget.active ? math.max(.12, math.min(1.0, widget.level() * 1.3)) : 0.0;
-    _amp += (target - _amp) * (target > _amp ? .25 : .045);
-    if (!widget.active && _amp < .004) {
-      _amp = 0;
+    final lv = widget.active ? widget.level() : 0.0;
+    // Удар — когда быстрая громкость заметно обгоняет медленную.
+    _fast += (lv - _fast) * .5;
+    _slow += (lv - _slow) * .05;
+    final hit = _fast - _slow;
+    if (widget.active && hit > .1 && _fast > .22 && _t - _kickAt > .2) {
+      _kickAt = _t;
+      final power = math.min(1.0, hit * 2.2 + _fast * .5);
+      _waves.add((_t, power));
+      if (_waves.length > 3) _waves.removeAt(0);
+      _punchV += power * .55; // пинок пружине
+      power > .55 ? HapticFeedback.mediumImpact() : HapticFeedback.lightImpact();
+    }
+    _waves.removeWhere((w) => _t - w.$1 > _waveLife);
+    // Пружина толчка: быстрый удар, пара затухающих покачиваний.
+    _punchV += (-420 * _punch - 16 * _punchV) * dt;
+    _punch += _punchV * dt;
+    if (!widget.active && _waves.isEmpty && _punch.abs() < .0005 && _punchV.abs() < .005) {
+      _punch = _punchV = 0;
       _ticker.stop();
     }
     setState(() {});
@@ -737,10 +754,27 @@ class _ClothWaveState extends State<ClothWave> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final sh = _shader;
-    if (sh == null || _amp <= 0 || MediaQuery.disableAnimationsOf(context)) return widget.child;
-    sh
-      ..setFloat(2, _t)
-      ..setFloat(3, _amp);
-    return ImageFiltered(imageFilter: ui.ImageFilter.shader(sh), child: widget.child);
+    final idle = _waves.isEmpty && _punch.abs() < .0005;
+    if (sh == null || idle || MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return LayoutBuilder(builder: (context, c) {
+      final r = [0.0, 0.0, 0.0], s = [0.0, 0.0, 0.0];
+      for (var i = 0; i < _waves.length; i++) {
+        final age = _t - _waves[i].$1, q = age / _waveLife;
+        r[i] = 30 + age * _waveSpeed;
+        s[i] = _waves[i].$2 * (1 - q) * (1 - q);
+      }
+      sh
+        ..setFloat(2, c.maxWidth - 30) // микрофон — под правым нижним углом ленты
+        ..setFloat(3, c.maxHeight + 30)
+        ..setFloat(4, _punch.clamp(-.02, .06))
+        ..setFloat(5, r[0])
+        ..setFloat(6, r[1])
+        ..setFloat(7, r[2])
+        ..setFloat(8, s[0])
+        ..setFloat(9, s[1])
+        ..setFloat(10, s[2])
+        ..setFloat(11, MediaQuery.devicePixelRatioOf(context));
+      return ImageFiltered(imageFilter: ui.ImageFilter.shader(sh), child: widget.child);
+    });
   }
 }

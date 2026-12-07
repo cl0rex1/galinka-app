@@ -568,9 +568,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 ),
               ),
             ),
-            // Лента: новые сообщения снизу. Во время записи голосового ходит волнами, как простыня.
+            // Лента: новые сообщения снизу. Во время записи голосового «бухает» в такт голосу.
             Expanded(
-              child: ClothWave(
+              child: BassThump(
                 active: _rec,
                 level: () => _wave.isEmpty ? 0 : _wave.last,
                 child: ColoredBox(
