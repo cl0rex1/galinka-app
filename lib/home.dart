@@ -92,6 +92,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _filter = 0, _tab = 0;
   final _chats = [...demoChats];
+  final _archived = <ChatPreview>[];
 
   /// Закреплённые сверху, остальные в прежнем порядке.
   List<ChatPreview> get _shown => [
@@ -109,29 +110,51 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _put(ChatPreview old, ChatPreview neu) => setState(() => _chats[_chats.indexOf(old)] = neu);
 
-  void _remove(ChatPreview c) {
-    final i = _chats.indexOf(c), p = context.pal;
-    setState(() => _chats.removeAt(i));
+  /// Плашка внизу с «Вернуть»: удаление и архив отменяются одним нажатием.
+  void _undo(String text, VoidCallback back) {
+    final p = context.pal;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text('Чат «${c.name}» удалён', style: TextStyle(color: p.bg)),
+        content: Text(text, style: TextStyle(color: p.bg)),
         backgroundColor: p.text,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 100),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        action: SnackBarAction(label: 'Вернуть', textColor: p.bg, onPressed: () => setState(() => _chats.insert(i, c))),
+        action: SnackBarAction(label: 'Вернуть', textColor: p.bg, onPressed: () => setState(back)),
       ));
   }
 
-  /// Свайп только влево. Справа первой проявляется «Прочитать», «Удалить» — последней, при полном сдвиге.
+  void _remove(ChatPreview c) {
+    final i = _chats.indexOf(c);
+    setState(() => _chats.removeAt(i));
+    _undo('Чат «${c.name}» удалён', () => _chats.contains(c) ? null : _chats.insert(math.min(i, _chats.length), c));
+  }
+
+  void _archive(ChatPreview c) {
+    final i = _chats.indexOf(c);
+    setState(() {
+      _chats.removeAt(i);
+      _archived.insert(0, c);
+    });
+    // Чат могли уже вернуть из архива — тогда «Вернуть» ничего не делает.
+    _undo('Чат «${c.name}» в архиве', () => _archived.remove(c) ? _chats.insert(math.min(i, _chats.length), c) : null);
+  }
+
+  void _unarchive(ChatPreview c) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() {
+      _archived.remove(c);
+      _chats.insert(0, c);
+    });
+  }
+
+  /// Вправо — «Закрепить», дотянуть — прочитать. Влево — звук и удаление, дотянуть — в архив.
   Widget _row(ChatPreview c, bool last) {
     final p = context.pal;
     return _SwipeRow(
       key: ValueKey(c.name),
-      actions: [
-        (icon: Ic.trash, label: 'Удалить', bg: p.text, fg: p.bg, onTap: () => _remove(c)),
-        (icon: Ic.mute, label: c.muted ? 'Со звуком' : 'Без звука', bg: p.bubbleIn, fg: p.text, onTap: () => _put(c, c.copyWith(muted: !c.muted))),
+      start: [
         (icon: Ic.pin, label: c.pinned ? 'Открепить' : 'Закрепить', bg: p.bubbleIn, fg: p.text, onTap: () => _put(c, c.copyWith(pinned: !c.pinned))),
         (
           icon: Ic.read,
@@ -141,12 +164,32 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => _put(c, c.copyWith(unread: c.unread > 0 ? 0 : 1, mention: false)),
         ),
       ],
+      end: [
+        (icon: c.muted ? Ic.sound : Ic.mute, label: c.muted ? 'Со звуком' : 'Без звука', bg: p.bubbleIn, fg: p.text, onTap: () => _put(c, c.copyWith(muted: !c.muted))),
+        (icon: Ic.trash, label: 'Удалить', bg: p.text, fg: p.bg, onTap: () => _remove(c)),
+        (icon: Ic.archive, label: 'В архив', bg: p.acc, fg: p.onAcc, onTap: () => _archive(c)),
+      ],
       child: _ChatRow(c, last: last),
     );
   }
+
+  /// Строка «Архив» над чатами: кто там лежит, по нажатию — сам архив.
+  Widget _archiveRow() => _ChatRow(
+        ChatPreview('Архив', '', _archived.map((c) => c.name).join(', '), '', unread: _archived.fold(0, (n, c) => n + c.unread)),
+        last: false,
+        icon: Ic.archive,
+        onTap: () {
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          Navigator.of(context)
+            .push(slideRoute(_ArchiveScreen(chats: _archived, onRestore: _unarchive)))
+            .then((_) => mounted ? setState(() {}) : null);
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal, unread = _chats.where((c) => c.unread > 0).length, shown = _shown;
+    final arch = _filter == 0 && _archived.isNotEmpty;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -197,8 +240,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: ListView.builder(
                       key: ValueKey(_filter),
                       padding: const EdgeInsets.only(bottom: 110),
-                      itemCount: shown.length,
-                      itemBuilder: (_, i) => _row(shown[i], i == shown.length - 1),
+                      itemCount: shown.length + (arch ? 1 : 0),
+                      itemBuilder: (_, i) => arch && i == 0 ? _archiveRow() : _row(shown[i - (arch ? 1 : 0)], i == shown.length - (arch ? 0 : 1)),
                     ),
                   ),
                 ),
@@ -310,10 +353,14 @@ class Avatar extends StatelessWidget {
 }
 
 class _ChatRow extends StatelessWidget {
-  const _ChatRow(this.c, {required this.last});
+  const _ChatRow(this.c, {required this.last, this.icon, this.onTap});
 
   final ChatPreview c;
   final bool last;
+
+  /// Значок вместо букв на аватаре и своё нажатие — для строки «Архив».
+  final String? icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -332,14 +379,14 @@ class _ChatRow extends StatelessWidget {
       ),
     );
     return InkWell(
-      onTap: () => Navigator.of(context).push(slideRoute(ConversationScreen(chat: c))),
+      onTap: onTap ?? () => Navigator.of(context).push(slideRoute(ConversationScreen(chat: c))),
       child: SizedBox(
         height: 72,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Avatar(c.initials, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null),
+              Avatar(c.initials, online: c.online, plus: c.plus, icon: icon ?? (c.saved ? Ic.bookmark : null)),
               const SizedBox(width: 12),
               Expanded(
                 child: Container(
@@ -414,12 +461,14 @@ class _ChatRow extends StatelessWidget {
 
 typedef _Act = ({String icon, String label, Color bg, Color fg, VoidCallback onTap});
 
-/// Строка сдвигается влево и открывает круглые кнопки; каждая проявляется, когда до неё доходит край.
-/// Защита от случайного сдвига: только влево, первые 28 пикселей — мёртвая зона, открыта всегда одна строка.
+/// Строку тянут в любую сторону: вправо открываются [start], влево — [end]. Кнопки в списке идут от края экрана
+/// к строке: первая проявляется первой, последняя стоит у самой строки. Дотянули строку за половину ширины —
+/// последняя кнопка забирает всё место, телефон щёлкает, и отпущенный палец сразу её нажимает.
+/// Защита от случайного сдвига: первые 28 пикселей — мёртвая зона, открыта всегда одна строка.
 class _SwipeRow extends StatefulWidget {
-  const _SwipeRow({super.key, required this.actions, required this.child});
+  const _SwipeRow({super.key, this.start = const [], this.end = const [], required this.child});
 
-  final List<_Act> actions;
+  final List<_Act> start, end;
   final Widget child;
 
   @override
@@ -431,10 +480,13 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
   static _SwipeRowState? _opened;
 
   double _dx = 0, _from = 0, _to = 0, _base = 0, _pull = 0;
+  bool _armed = false;
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 340))
     ..addListener(() => setState(() => _dx = _from + (_to - _from) * Motion.screen.transform(_c.value)));
 
-  double get _openAt => -widget.actions.length * _slot;
+  /// Где строка стоит открытой: влево — минус, вправо — плюс.
+  double _openAt(double dx) => dx < 0 ? -widget.end.length * _slot : widget.start.length * _slot;
+  double get _width => context.size?.width ?? 400;
 
   void _settle(double to) {
     if (to != 0 && _opened != this) {
@@ -451,21 +503,36 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
     _c.stop();
     _base = _dx;
     _pull = 0;
+    _armed = false;
   }
 
   void _update(DragUpdateDetails d) {
     _pull += d.primaryDelta!;
-    // Закрытая строка стоит на месте, пока палец не ушёл влево дальше мёртвой зоны.
-    final raw = math.min(0.0, _base == 0 ? _pull + _deadZone : _base + _pull);
-    // За последней кнопкой — тугая резинка.
-    final next = raw < _openAt ? _openAt + (raw - _openAt) * .25 : raw;
-    if (next <= _openAt && _dx > _openAt) HapticFeedback.selectionClick();
+    // Закрытая строка стоит на месте, пока палец не ушёл дальше мёртвой зоны.
+    var next = _base != 0 ? _base + _pull : _pull > 0 ? math.max(0.0, _pull - _deadZone) : math.min(0.0, _pull + _deadZone);
+    if (next > 0 && widget.start.isEmpty || next < 0 && widget.end.isEmpty) next = 0;
+    next = next.clamp(-_width * .9, _width * .9);
+    final open = _openAt(next).abs();
+    if (next.abs() >= open && _dx.abs() < open) HapticFeedback.selectionClick();
+    final armed = next.abs() > _width * .5;
+    if (armed != _armed) {
+      armed ? HapticFeedback.mediumImpact() : HapticFeedback.selectionClick();
+      _armed = armed;
+    }
     setState(() => _dx = next);
   }
 
   void _release(DragEndDetails d) {
-    final v = d.primaryVelocity ?? 0;
-    _settle(v < -400 || (v < 400 && _dx < _openAt / 2) ? _openAt : 0);
+    if (_armed) {
+      final act = (_dx < 0 ? widget.end : widget.start).last;
+      _armed = false;
+      _settle(0);
+      act.onTap();
+      return;
+    }
+    final v = d.primaryVelocity ?? 0, open = _openAt(_dx);
+    final keep = _dx < 0 ? v < -400 || (v < 400 && _dx < open / 2) : _dx > 0 && (v > 400 || (v > -400 && _dx > open / 2));
+    _settle(keep ? open : 0);
   }
 
   @override
@@ -475,9 +542,53 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
     super.dispose();
   }
 
+  Widget _button(_Act a, double reveal, bool big) {
+    final p = context.pal;
+    return Opacity(
+      opacity: reveal,
+      child: Transform.scale(
+        scale: (.4 + .6 * Curves.easeOutBack.transform(reveal)) * (big ? 1.12 : 1),
+        child: Semantics(
+          button: true,
+          label: a.label,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _settle(0);
+              a.onTap();
+            },
+            child: SizedBox(
+              width: _slot,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: a.bg, shape: BoxShape.circle),
+                    child: Icon24(a.icon, size: 20, color: a.fg),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    a.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    softWrap: false,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: p.text2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, n = widget.actions.length;
+    final p = context.pal, left = _dx < 0, acts = left ? widget.end : widget.start, n = acts.length, w = _dx.abs();
     return GestureDetector(
       onHorizontalDragStart: _start,
       onHorizontalDragUpdate: _update,
@@ -485,57 +596,26 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
       child: ClipRect(
         child: Stack(
           children: [
-            if (_dx != 0)
+            if (_dx != 0 && n > 0)
               Positioned(
                 top: 0,
                 bottom: 0,
-                right: 0,
-                width: -_openAt,
+                left: left ? null : 0,
+                right: left ? 0 : null,
+                width: math.max(w, n * _slot),
                 child: Row(
+                  mainAxisAlignment: left ? MainAxisAlignment.end : MainAxisAlignment.start,
                   children: [
-                    for (var i = 0; i < n; i++)
+                    for (var j = 0; j < n; j++)
                       Builder(builder: (context) {
-                        // Кнопка справа проявляется первой: её доля — сколько края уже прошло по её месту.
-                        final a = widget.actions[i], r = ((-_dx - (n - 1 - i) * _slot) / _slot).clamp(0.0, 1.0);
+                        // Влево кнопки стоят справа налево от края, вправо — слева направо.
+                        final k = left ? n - 1 - j : j, a = acts[k], last = k == n - 1;
+                        final reveal = ((w - k * _slot) / _slot).clamp(0.0, 1.0);
+                        if (_armed && !last) return const SizedBox.shrink();
+                        // Последняя кнопка растягивается на всё, что открылось сверх кнопок, и держится у строки.
                         return SizedBox(
-                          width: _slot,
-                          child: Opacity(
-                            opacity: r,
-                            child: Transform.scale(
-                              scale: .4 + .6 * Curves.easeOutBack.transform(r),
-                              child: Semantics(
-                                button: true,
-                                label: a.label,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () {
-                                    _settle(0);
-                                    a.onTap();
-                                  },
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Container(
-                                        width: 44,
-                                        height: 44,
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(color: a.bg, shape: BoxShape.circle),
-                                        child: Icon24(a.icon, size: 20, color: a.fg),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Text(
-                                        a.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.fade,
-                                        softWrap: false,
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: p.text2),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                          width: last ? (_armed ? w : _slot + math.max(0.0, w - n * _slot)) : _slot,
+                          child: Align(alignment: left ? Alignment.centerLeft : Alignment.centerRight, child: _button(a, reveal, _armed)),
                         );
                       }),
                   ],
@@ -546,8 +626,8 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: p.bg,
-                  // Тень по правому краю отделяет строку от кнопок.
-                  boxShadow: _dx == 0 ? null : [BoxShadow(color: Colors.black.withValues(alpha: .25), blurRadius: 16, offset: const Offset(4, 0))],
+                  // Тень со стороны кнопок отделяет от них строку.
+                  boxShadow: _dx == 0 ? null : [BoxShadow(color: Colors.black.withValues(alpha: .25), blurRadius: 16, offset: Offset(left ? 4 : -4, 0))],
                 ),
                 // Открытая строка по нажатию закрывается, а не открывает чат.
                 child: _dx == 0
@@ -565,6 +645,61 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
     );
   }
 }
+
+/// Архив: чаты, убранные свайпом. Свайп влево или дотянуть — вернуть в список.
+class _ArchiveScreen extends StatefulWidget {
+  const _ArchiveScreen({required this.chats, required this.onRestore});
+
+  final List<ChatPreview> chats;
+  final ValueChanged<ChatPreview> onRestore;
+
+  @override
+  State<_ArchiveScreen> createState() => _ArchiveScreenState();
+}
+
+class _ArchiveScreenState extends State<_ArchiveScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, chats = widget.chats;
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
+              Text('Архив', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
+            ]),
+            Expanded(
+              child: chats.isEmpty
+                  ? Center(child: Text('В архиве пусто', style: TextStyle(fontSize: 14, color: p.text2)))
+                  : ListView.builder(
+                      itemCount: chats.length,
+                      itemBuilder: (_, i) => _SwipeRow(
+                        key: ValueKey(chats[i].name),
+                        end: [
+                          (
+                            icon: Ic.unarchive,
+                            label: 'Вернуть',
+                            bg: p.acc,
+                            fg: p.onAcc,
+                            onTap: () {
+                              widget.onRestore(chats[i]);
+                              setState(() {});
+                            },
+                          ),
+                        ],
+                        child: _ChatRow(chats[i], last: i == chats.length - 1),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Нижняя капсула разделов.
 class _TabBar extends StatelessWidget {
   const _TabBar({required this.index, required this.onTab});

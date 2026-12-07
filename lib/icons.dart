@@ -35,6 +35,8 @@ abstract final class Ic {
   static const lock = 'M6.5 11h11v8.5h-11ZM8.5 11V8a3.5 3.5 0 0 1 7 0v3';
   static const up = 'm7 14 5-5 5 5';
   static const copy ='M9 9h10v10H9ZM5 15V5h10';
+  static const archive = 'M4 5h16v4H4ZM5.5 9v10h13V9M12 11.5v5m-2.5-2.5 2.5 2.5 2.5-2.5';
+  static const unarchive = 'M4 5h16v4H4ZM5.5 9v10h13V9M12 16.5v-5m-2.5 2.5 2.5-2.5 2.5 2.5';
   static const trash = 'M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13';
   static const reply ='M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1';
   static const send = 'M12 19V5M6 11l6-6 6 6';
