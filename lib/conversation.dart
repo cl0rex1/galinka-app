@@ -286,7 +286,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   void _post(Msg m) {
     _msgs.add(m);
-    _list.currentState!.insertItem(0, duration: const Duration(milliseconds: 380));
+    _list.currentState!.insertItem(0, duration: const Duration(milliseconds: 460));
     setState(() => _reply = null);
   }
   late String? _pin = widget.chat.group && !widget.chat.fresh ? 'сбор в 20:00 на Лесной, 14' : null;
@@ -631,16 +631,27 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       ),
                     ],
                   );
-                  // Новое сообщение поднимается из поля ввода и раздвигает ленту.
+                  // Новое сообщение вылетает из-под поля ввода: лента раздвигается, пузырь взлетает
+                  // на своё место с лёгким перелётом и дорастает из угла, где у него хвостик.
                   final a = CurvedAnimation(parent: animation, curve: Motion.screen);
+                  final fly = CurvedAnimation(parent: animation, curve: Motion.pop);
+                  final mine = m.author == null;
                   return SizeTransition(
                     sizeFactor: a,
                     alignment: Alignment.topCenter,
                     child: FadeTransition(
-                      opacity: a,
-                      child: SlideTransition(
-                        position: Tween(begin: const Offset(0, .5), end: Offset.zero).animate(a),
-                        child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), alignment: Alignment.bottomRight, child: item),
+                      opacity: CurvedAnimation(parent: animation, curve: const Interval(0, .35)),
+                      child: AnimatedBuilder(
+                        animation: fly,
+                        builder: (_, child) => Transform.translate(
+                          offset: Offset(mine ? 24 * (1 - fly.value) : 0, 64 * (1 - fly.value)),
+                          child: Transform.scale(
+                            scale: .8 + .2 * fly.value,
+                            alignment: mine ? Alignment.bottomRight : Alignment.bottomLeft,
+                            child: child,
+                          ),
+                        ),
+                        child: item,
                       ),
                     ),
                   );

@@ -318,7 +318,8 @@ class _ChatRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    Widget badge(Widget child, {bool muted = false}) => Container(
+    Widget badge(Widget child, {bool muted = false, Key? key}) => Container(
+      key: key,
       constraints: const BoxConstraints(minWidth: 22),
       height: 22,
       margin: const EdgeInsets.only(left: 6),
@@ -387,7 +388,16 @@ class _ChatRow extends StatelessWidget {
                             ),
                           ),
                           if (c.mention) badge(Icon24(Ic.at, size: 14, color: p.onAcc, stroke: 2.2)),
-                          if (c.unread > 0) badge(Text('${c.unread}'), muted: c.muted),
+                          // Счётчик: новое число выскакивает с пружинкой, прочитанный счётчик сжимается.
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 320),
+                            reverseDuration: const Duration(milliseconds: 160),
+                            switchInCurve: Motion.pop,
+                            switchOutCurve: Curves.easeIn,
+                            transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
+                            layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
+                            child: c.unread > 0 ? badge(Text('${c.unread}'), muted: c.muted, key: ValueKey(c.unread)) : const SizedBox.shrink(),
+                          ),
                         ],
                       ),
                     ],

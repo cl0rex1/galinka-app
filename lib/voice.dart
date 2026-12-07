@@ -331,9 +331,16 @@ class MicButton extends StatelessWidget {
                 height: 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+                // Микрофон ↔ «Отправить»: стрелка вкручивается с пружинкой, микрофон уходит быстро.
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
+                  duration: const Duration(milliseconds: 300),
+                  reverseDuration: const Duration(milliseconds: 140),
+                  switchInCurve: Motion.pop,
+                  switchOutCurve: Curves.easeIn,
+                  transitionBuilder: (c, a) => RotationTransition(
+                    turns: Tween(begin: -.2, end: 0.0).animate(a),
+                    child: ScaleTransition(scale: a, child: FadeTransition(opacity: a.drive(CurveTween(curve: const Interval(0, .5))), child: c)),
+                  ),
                   child: Icon24(icon, key: ValueKey(icon), color: red > .5 ? Colors.white : p.onAcc, stroke: arrow ? 2.2 : 1.8),
                 ),
               ),
