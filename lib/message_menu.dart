@@ -13,7 +13,9 @@ import 'widgets.dart';
 const reactions = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 
 /// Меню сообщения: фон размывается, копия пузыря отъезжает так, чтобы сверху встали реакции, снизу — действия.
-/// Возвращает эмодзи реакции или одно из действий: reply, copy, edit, pin, delete, more (весь выбор реакций).
+/// Возвращает эмодзи реакции или одно из действий: reply, copy, edit, forward, save, pin, select, delete,
+/// more (весь выбор реакций). Пункты разбиты на группы: ответ и текст, куда отправить, удаление — отдельно и красным.
+/// Высокий пузырь обрезается снизу с растворением, чтобы меню всегда помещалось на экране.
 PopupRoute<String> messageMenuRoute({
   required Rect rect,
   required Widget bubble,
@@ -23,11 +25,12 @@ PopupRoute<String> messageMenuRoute({
   required String info,
   bool copy = true,
   bool edit = false,
+  bool save = false,
   String? reaction,
 }) =>
     _MenuRoute(
       (animation) => _Menu(
-          animation: animation, rect: rect, bubble: bubble, out: out, inset: inset, pinned: pinned, info: info, copy: copy, edit: edit, reaction: reaction),
+          animation: animation, rect: rect, bubble: bubble, out: out, inset: inset, pinned: pinned, info: info, copy: copy, edit: edit, save: save, reaction: reaction),
     );
 
 /// Всплывающий маршрут, а не страница: экран переписки под меню не уезжает, только размывается.
@@ -63,37 +66,45 @@ class _Menu extends StatelessWidget {
     required this.info,
     required this.copy,
     required this.edit,
+    required this.save,
     this.reaction,
   });
 
   final Animation<double> animation;
   final Rect rect;
   final Widget bubble;
-  final bool out, pinned, copy, edit;
+  final bool out, pinned, copy, edit, save;
   final double inset;
   final String info;
   final String? reaction;
 
-  static const _barH = 52.0, _gap = 8.0, _itemH = 46.0, _infoH = 34.0;
+  static const _barH = 52.0, _gap = 8.0, _itemH = 46.0, _infoH = 34.0, _groupGap = 7.0;
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal, mq = MediaQuery.of(context), size = mq.size;
-    final items = [
-      ('reply', Ic.reply, 'Ответить'),
-      if (copy) ('copy', Ic.copy, 'Копировать'),
-      if (edit) ('edit', Ic.pen, 'Изменить'),
-      ('forward', Ic.forward, 'Переслать'),
-      ('pin', Ic.pin, pinned ? 'Открепить' : 'Закрепить'),
-      ('select', Ic.select, 'Выбрать'),
-      ('delete', Ic.trash, 'Удалить'),
+    final groups = [
+      [
+        ('reply', Ic.reply, 'Ответить'),
+        if (copy) ('copy', Ic.copy, 'Копировать'),
+        if (edit) ('edit', Ic.pen, 'Изменить'),
+      ],
+      [
+        ('forward', Ic.forward, 'Переслать'),
+        if (save) ('save', Ic.bookmark, 'В Избранное'),
+        ('pin', Ic.pin, pinned ? 'Открепить' : 'Закрепить'),
+        ('select', Ic.select, 'Выбрать'),
+      ],
+      [('delete', Ic.trash, 'Удалить')],
     ];
-    final menuH = items.length * _itemH + _infoH;
-    // Пузырь сдвигается ровно настолько, чтобы реакции и меню влезли в экран.
-    // ponytail: пузырь выше свободного места не прокручивается — меню уйдёт за низ; добавить прокрутку, если появятся длинные сообщения.
+    final count = groups.fold(0, (n, g) => n + g.length);
+    final menuH = count * _itemH + (groups.length - 1) * _groupGap + _infoH;
+    // Пузырь сдвигается ровно настолько, чтобы реакции и меню влезли в экран; не влезает — обрезается снизу.
     final minTop = mq.padding.top + 12 + _barH + _gap;
-    final maxTop = size.height - mq.padding.bottom - 12 - menuH - _gap - rect.height;
-    final top = maxTop < minTop ? minTop : rect.top.clamp(minTop, maxTop);
+    final room = size.height - mq.padding.bottom - 12 - menuH - _gap - minTop;
+    final h = math.min(rect.height, math.max(room, 60.0)), clipped = h < rect.height;
+    final maxTop = minTop + room - h;
+    final top = rect.top.clamp(minTop, math.max(minTop, maxTop));
     final curved = CurvedAnimation(parent: animation, curve: Motion.screen, reverseCurve: Curves.easeIn);
     final left = out ? null : rect.left + inset, right = out ? size.width - rect.right : null;
     final nav = Navigator.of(context);
@@ -110,7 +121,7 @@ class _Menu extends StatelessWidget {
     return AnimatedBuilder(
       animation: curved,
       builder: (context, _) {
-        final t = curved.value, y = ui.lerpDouble(rect.top, top, t)!;
+        final t = curved.value, y = ui.lerpDouble(rect.top, top, t)!, bh = ui.lerpDouble(rect.height, h, t)!;
         // Пузырь чуть приподнимается в пути и садится на место.
         final lift = 1 + .035 * math.sin(math.pi * t.clamp(0.0, 1.0));
         // Реакции выскакивают по очереди слева направо.
@@ -131,7 +142,26 @@ class _Menu extends StatelessWidget {
             left: rect.left,
             width: rect.width,
             top: y,
-            child: IgnorePointer(child: Transform.scale(scale: lift, alignment: out ? Alignment.centerRight : Alignment.centerLeft, child: bubble)),
+            height: bh,
+            child: IgnorePointer(
+              child: Transform.scale(
+                scale: lift,
+                alignment: out ? Alignment.centerRight : Alignment.centerLeft,
+                child: ClipRect(
+                  child: ShaderMask(
+                    // Обрезанный пузырь растворяется снизу, а не обрывается.
+                    shaderCallback: (r) => LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.white, Colors.white, Colors.white.withValues(alpha: clipped ? 0 : 1)],
+                      stops: const [0, .82, 1],
+                    ).createShader(r),
+                    blendMode: BlendMode.dstIn,
+                    child: OverflowBox(alignment: Alignment.topCenter, minHeight: rect.height, maxHeight: rect.height, child: bubble),
+                  ),
+                ),
+              ),
+            ),
           ),
           Positioned(
             top: y - _gap - _barH,
@@ -179,7 +209,7 @@ class _Menu extends StatelessWidget {
             ),
           ),
           Positioned(
-            top: y + rect.height + _gap,
+            top: y + bh + _gap,
             left: left,
             right: right,
             child: grow(
@@ -190,35 +220,42 @@ class _Menu extends StatelessWidget {
                 child: SizedBox(
                   width: 220,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    for (final (i, (id, icon, label)) in items.indexed)
-                      Builder(builder: (_) {
-                        final v = stagger(i);
-                        return Opacity(
-                          opacity: v,
-                          child: Transform.translate(
-                            offset: Offset(0, -6 * (1 - v)),
-                            child: InkWell(
-                              onTap: () => pop(id),
-                              child: Container(
-                                height: _itemH,
-                                padding: const EdgeInsets.symmetric(horizontal: 16),
-                                decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: p.line, width: .5))),
-                                child: Row(children: [
-                                  Expanded(child: Text(label, style: TextStyle(fontSize: 15, color: p.text))),
-                                  Icon24(icon, size: 20, color: p.text),
-                                ]),
+                    for (final (gi, g) in groups.indexed) ...[
+                      // Между группами — широкая полоса, внутри группы — тонкая линия.
+                      if (gi > 0) Container(height: _groupGap, color: p.line.withValues(alpha: .6)),
+                      for (final (j, (id, icon, label)) in g.indexed)
+                        Builder(builder: (_) {
+                          final i = groups.take(gi).fold(0, (n, g) => n + g.length) + j, v = stagger(i);
+                          final color = id == 'delete' ? danger : p.text;
+                          return Opacity(
+                            opacity: v,
+                            child: Transform.translate(
+                              offset: Offset(0, -6 * (1 - v)),
+                              child: InkWell(
+                                onTap: () => pop(id),
+                                // Пункт темнеет под пальцем: видно, что именно нажмётся.
+                                highlightColor: p.text.withValues(alpha: .08),
+                                child: Container(
+                                  height: _itemH,
+                                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                                  decoration: BoxDecoration(border: j == 0 ? null : Border(top: BorderSide(color: p.line, width: .5))),
+                                  child: Row(children: [
+                                    Expanded(child: Text(label, style: TextStyle(fontSize: 15, color: color))),
+                                    Icon24(icon, size: 20, color: color),
+                                  ]),
+                                ),
                               ),
                             ),
-                          ),
-                        );
-                      }),
+                          );
+                        }),
+                    ],
                     Container(
                       height: _infoH,
                       width: double.infinity,
                       alignment: Alignment.centerLeft,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       color: p.line.withValues(alpha: .35),
-                      child: Opacity(opacity: stagger(items.length), child: Text(info, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: p.text2))),
+                      child: Opacity(opacity: stagger(count), child: Text(info, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: p.text2))),
                     ),
                   ]),
                 ),

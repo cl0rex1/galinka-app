@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 
 /// Кривые из motion в токенах.
+/// Опасное действие: удалить, отменить запись. Один цвет на всё приложение.
+const danger = Color(0xFFFF453A);
+
 abstract final class Motion {
   static const screen = Cubic(.2, .8, .2, 1);
 

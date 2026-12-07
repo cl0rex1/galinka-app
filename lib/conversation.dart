@@ -28,7 +28,7 @@ class Msg {
   /// То же сообщение с новым текстом и пометкой «изм.».
   Msg withText(String t) => Msg(t, time, author: author, read: read, reply: reply, photos: photos, file: file, edited: true, forwardFrom: forwardFrom);
 
-  /// Пересланное: чьё оно было («Вы» — своё). Имя не склоняется, поэтому «Переслано · Маша», а не «от Маша».
+  /// Пересланное: чьё оно было («Вы» — своё). В пузыре — «Переслано», ниже кружок и имя автора.
   final String? forwardFrom;
 
   /// null — своё сообщение.
@@ -235,6 +235,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
       ),
     );
     if (to == null || !mounted) return;
+    _sendTo(to, ms);
+  }
+
+  void _sendTo(ChatPreview to, List<Msg> ms) {
     final copies = [
       for (final m in ms)
         Msg(m.text, _now(), wave: m.wave, seconds: m.seconds, photos: m.photos, file: m.file, audio: m.audio, forwardFrom: m.forwardFrom ?? _who(m)),
@@ -244,7 +248,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       copies.forEach(_post);
     } else {
       forwarded.putIfAbsent(to.name, () => []).addAll(copies);
-      _toast('Переслано в «${to.name}»', wide: true);
+      _toast(to.saved ? 'Сохранено в Избранное' : 'Переслано в «${to.name}»', wide: true);
     }
   }
 
@@ -408,6 +412,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           .join(' · '),
       copy: m.text.isNotEmpty,
       edit: m.out && m.text.isNotEmpty,
+      save: !widget.chat.saved,
       reaction: _reactions[m],
     );
     setState(() => _menuFor = m);
@@ -436,6 +441,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
         setState(() => _pin = _pin == m.preview ? null : m.preview);
       case 'forward':
         _forward([m]);
+      case 'save':
+        _sendTo(demoChats.firstWhere((c) => c.saved), [m]);
       case 'select':
         _pick(m);
       case 'delete':
@@ -1211,13 +1218,30 @@ class _Bubble extends StatelessWidget {
           if (m.forwardFrom != null)
             Padding(
               padding: m.photos != null ? const EdgeInsets.fromLTRB(9, 4, 9, 4) : const EdgeInsets.only(bottom: 2),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon24(Ic.forward, size: 14, color: out ? p.onAcc : p.acc, stroke: 2),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text('Переслано · ${m.forwardFrom}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: out ? p.onAcc : p.acc)),
-                ),
+              // Как в Telegram: «Переслано», ниже кружок с буквами автора и его имя.
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon24(Ic.forward, size: 13, color: meta, stroke: 2),
+                  const SizedBox(width: 4),
+                  Text('Переслано', style: TextStyle(fontSize: 12, color: meta)),
+                ]),
+                const SizedBox(height: 3),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: (out ? p.onAcc : p.text).withValues(alpha: .14)),
+                    child: Text(
+                      m.forwardFrom!.split(' ').where((w) => w.isNotEmpty).take(2).map((w) => w[0]).join().toUpperCase(),
+                      style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: fg),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(m.forwardFrom!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: fg)),
+                  ),
+                ]),
               ]),
             ),
           if (m.reply != null)

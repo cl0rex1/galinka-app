@@ -293,7 +293,6 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
 
 /// Круглая кнопка поля ввода: стрелка, когда есть текст; иначе микрофон.
 /// Отмена записи: кнопка краснеет, когда её тянут к порогу.
-const _danger = Color(0xFFFF453A);
 
 /// Удержание микрофона пишет голосовое: влево — отмена, вверх — запись без рук.
 class MicButton extends StatelessWidget {
@@ -331,7 +330,7 @@ class MicButton extends StatelessWidget {
     final lift = recording && !locked ? drag : Offset.zero;
     // Тянут влево — кнопка краснеет к порогу отмены: предупреждение до того, как запись пропадёт.
     final cancel = (-lift.dx / cancelAt).clamp(0.0, 1.0), red = Curves.easeIn.transform(cancel);
-    final tint = Color.lerp(p.acc, _danger, red)!, icon = arrow ? Ic.send : Ic.mic;
+    final tint = Color.lerp(p.acc, danger, red)!, icon = arrow ? Ic.send : Ic.mic;
     return RawGestureDetector(
       gestures: {
         TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
