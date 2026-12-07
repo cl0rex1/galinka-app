@@ -4,6 +4,7 @@ import 'package:messenger/appearance.dart';
 import 'package:messenger/prefs.dart';
 import 'package:messenger/settings.dart';
 import 'package:messenger/theme.dart';
+import 'package:messenger/wallpaper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -29,6 +30,9 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    // Вертикальный список страницы; внутри есть и горизонтальный — плитки фонов.
+    final page = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).last;
+
     // Пустой профиль зовёт заполнить; имя из профиля появляется в карточке.
     expect(find.text('Заполните профиль'), findsOneWidget);
     await open('Без имени');
@@ -43,7 +47,13 @@ void main() {
     // Тумблер.
     await open('Оформление');
     expect(Prefs.i.reduceMotion, isFalse);
-    await t.scrollUntilVisible(find.text('Меньше анимации'), 200, scrollable: find.byType(Scrollable).last);
+    // Фон чата: плитка меняет настройку, превью сверху рисует тот же фон.
+    await t.scrollUntilVisible(find.text('Размер текста'), 200, scrollable: page);
+    await t.tap(find.text('Каракули'));
+    await t.pumpAndSettle();
+    expect(Prefs.i.get<String>('chat_bg'), 'doodles');
+    expect(find.byWidgetPredicate((w) => w is Backdrop && w.id == 'doodles' && w.scale == 1), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Меньше анимации'), 200, scrollable: page);
     await t.tap(find.text('Меньше анимации'));
     await t.pump(); // тумблер переключается сразу, на следующем кадре
     expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
@@ -57,7 +67,7 @@ void main() {
     expect(find.text('Крупный'), findsOneWidget);
     double previewSize() => t.widget<AnimatedDefaultTextStyle>(find.ancestor(of: find.text('Я за! Возьму гитару'), matching: find.byType(AnimatedDefaultTextStyle)).first).style.fontSize!;
     expect(previewSize(), 17);
-    await t.scrollUntilVisible(find.text('Острые'), 200, scrollable: find.byType(Scrollable).last);
+    await t.scrollUntilVisible(find.text('Острые'), 200, scrollable: page);
     await t.tap(find.text('Острые'));
     await t.pumpAndSettle();
     expect(Prefs.i.bubbleRadius, 4);

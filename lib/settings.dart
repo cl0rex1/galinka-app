@@ -14,6 +14,7 @@ import 'intro.dart';
 import 'prefs.dart';
 import 'session.dart';
 import 'theme.dart';
+import 'wallpaper.dart';
 import 'widgets.dart';
 
 /// Версия и номер сборки приходят из сборки альфы (`--dart-define`), в локальном запуске — «dev».
@@ -164,6 +165,8 @@ class _AppearancePage extends StatelessWidget {
             ]),
           ),
         ]),
+        const _Caption('Фон чата'),
+        const _WallpaperTiles(),
         const _Caption('Размер текста'),
         const _Card([_TextSizeSlider()]),
         const _Caption('Углы сообщений'),
@@ -251,7 +254,9 @@ class _LivePreview extends StatelessWidget {
                 duration: _morph,
                 curve: Motion.screen,
                 alignment: Alignment.topCenter,
-                child: Padding(
+                child: Stack(children: [
+                  const Positioned.fill(child: ChatBackdrop()),
+                  Padding(
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
                   child: Column(children: [
                     bubble('Кто в субботу на дачу?', '18:02'),
@@ -259,6 +264,7 @@ class _LivePreview extends StatelessWidget {
                     bubble('Тогда в 10 у станции', '18:04'),
                   ]),
                 ),
+                ]),
               ),
             ]),
           );
@@ -505,6 +511,106 @@ class _CornerTiles extends StatelessWidget {
           }
 
           return Row(children: [tile(0), const SizedBox(width: 10), tile(1), const SizedBox(width: 10), tile(2)]);
+        },
+      );
+}
+
+/// Плитки фонов в ленте: в каждой тот же фон мельче и два пузыря. «Своё фото» открывает выбор снимка.
+class _WallpaperTiles extends StatelessWidget {
+  const _WallpaperTiles();
+
+  Future<void> _photo(BuildContext context) async {
+    try {
+      await Wallpaper.pickPhoto();
+    } catch (_) {
+      if (context.mounted) showToast(context, 'Не получилось открыть снимок', icon: Ic.image);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Prefs.i,
+        builder: (context, _) {
+          final p = context.pal, now = Prefs.i.get<String>('chat_bg'), photo = Prefs.i.get<String>('chat_bg_photo');
+          Widget tile(String id) {
+            final on = id == now, empty = id == 'photo' && photo.isEmpty;
+            Widget bar(double w, Color c, Alignment at) => Align(
+                  alignment: at,
+                  child: Container(width: w, height: 9, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(5))),
+                );
+            return Semantics(
+              button: true,
+              selected: on,
+              label: 'Фон: ${Wallpaper.names[id]}',
+              excludeSemantics: true,
+              child: Press(
+                scale: .95,
+                child: GestureDetector(
+                  onTap: () {
+                    Haptic.selectionClick();
+                    // Фото выбирается заново и по повторному нажатию на уже выбранное.
+                    if (id == 'photo' && (empty || on)) {
+                      _photo(context);
+                    } else if (!on) {
+                      Prefs.i.set('chat_bg', id);
+                    }
+                  },
+                  child: SizedBox(
+                    width: 76,
+                    child: Column(children: [
+                      AnimatedContainer(
+                        duration: Motion.ms(260),
+                        curve: Motion.screen,
+                        height: 112,
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: on ? p.acc : p.line2, width: on ? 2 : 1),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: ColoredBox(
+                            color: p.bg,
+                            child: Stack(fit: StackFit.expand, children: [
+                              Backdrop(id, photo: photo, scale: .6),
+                              if (empty)
+                                Center(child: Icon24(Ic.image, size: 26, color: p.text2))
+                              else
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                                    bar(34, p.bubbleIn, Alignment.centerLeft),
+                                    const SizedBox(height: 5),
+                                    bar(40, p.acc, Alignment.centerRight),
+                                    const SizedBox(height: 10),
+                                  ]),
+                                ),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(Wallpaper.names[id]!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, fontWeight: on ? FontWeight.w600 : FontWeight.w400, color: on ? p.text : p.text2)),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return SizedBox(
+            height: 154,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              itemCount: Wallpaper.choices.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (_, i) => tile(Wallpaper.choices[i]),
+            ),
+          );
         },
       );
 }

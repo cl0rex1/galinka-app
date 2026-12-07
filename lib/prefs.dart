@@ -18,6 +18,8 @@ class Prefs extends ChangeNotifier {
     'reduce_motion': false,
     'text_size': 1, // индекс в [textSizes]
     'bubble_round': 2, // индекс в [bubbleRadii]; «Круглые» — привычный вид переписки
+    'chat_bg': 'none', // id из Wallpaper.ids
+    'chat_bg_photo': '', // путь к копии снимка в папке приложения
     // Чаты
     'enter_sends': true,
     'haptics': true,

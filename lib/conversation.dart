@@ -17,6 +17,7 @@ import 'profile.dart';
 import 'search.dart';
 import 'theme.dart';
 import 'voice.dart';
+import 'wallpaper.dart';
 import 'widgets.dart';
 
 class Msg {
@@ -694,6 +695,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
             Expanded(
               child: Stack(
                 children: [
+                  const Positioned.fill(child: ChatBackdrop()),
                   if (_msgs.isEmpty)
                     Center(
                       child: Column(
