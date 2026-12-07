@@ -568,14 +568,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 ),
               ),
             ),
-            // Лента: новые сообщения снизу. Во время записи голосового светится в такт голосу.
+            // Лента: новые сообщения снизу
             Expanded(
-              child: VoiceGlow(
-                active: _rec,
-                level: () => _wave.isEmpty ? 0 : _wave.last,
-                child: ColoredBox(
-                  color: p.bg,
-                  child: Stack(
+              child: Stack(
                 children: [
                   if (_msgs.isEmpty)
                     Center(
@@ -663,8 +658,6 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 },
               ),
             ],
-              ),
-                ),
               ),
             ),
             // Поле ввода

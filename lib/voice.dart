@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -598,8 +597,8 @@ class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin 
   );
 }
 
-/// Пятно за кнопкой записи: два слоя с волнистым краем. Волны бегут по кругу,
-/// их высота и размер пятна следуют за сглаженной громкостью.
+/// Свет вокруг кнопки записи: сияние, вращающиеся лучи, искры и пятно с волнистым краем.
+/// Всё это растёт и ярчает вместе со сглаженной громкостью.
 class RecordBlob extends StatefulWidget {
   const RecordBlob({super.key, required this.level, required this.color});
 
@@ -657,14 +656,47 @@ class _BlobPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero), base = size.shortestSide / 2;
-    // Мягкий ореол
+    final glow = Paint()..blendMode = BlendMode.plus;
+
+    // Сияние: широкий мягкий ореол, громче голос — шире и ярче.
     canvas.drawCircle(
       c,
-      base * (.74 + .24 * level),
-      Paint()
-        ..color = color.withValues(alpha: .28)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22),
+      base * (.9 + .55 * level),
+      glow
+        ..color = color.withValues(alpha: .16 + .3 * level)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 + 18 * level),
     );
+
+    // Лучи: медленно вращаются, длина каждого дышит по-своему.
+    glow.maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+    for (var i = 0; i < 12; i++) {
+      final a = i / 12 * 2 * math.pi + t * .25;
+      final len = base * (.75 + (.35 + 1.1 * level) * (.5 + .5 * math.sin(t * 1.7 + i * 2.1)));
+      final w = .05 + .03 * math.sin(t * 1.1 + i);
+      final ray = Path()
+        ..moveTo(c.dx + math.cos(a - w) * base * .4, c.dy + math.sin(a - w) * base * .4)
+        ..lineTo(c.dx + math.cos(a) * len, c.dy + math.sin(a) * len)
+        ..lineTo(c.dx + math.cos(a + w) * base * .4, c.dy + math.sin(a + w) * base * .4)
+        ..close();
+      canvas.drawPath(ray, glow..color = color.withValues(alpha: .1 + .25 * level));
+    }
+
+    // Искры: вылетают из кнопки по спирали и гаснут, с голосом их больше и летят дальше.
+    glow.maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
+    for (var i = 0; i < 18; i++) {
+      final seed = i * 7.31;
+      final life = (t * (.35 + (i % 5) * .07) + seed) % 1;
+      final a = seed + t * (.4 + (i % 3) * .15) + life * 1.2;
+      final r = base * (.55 + life * (.8 + 1.3 * level));
+      final fade = math.sin(life * math.pi) * (i < 8 + 10 * level ? 1 : 0);
+      canvas.drawCircle(
+        c + Offset(math.cos(a), math.sin(a)) * r,
+        1.2 + 1.8 * (1 - life),
+        glow..color = color.withValues(alpha: (.35 + .55 * level) * fade),
+      );
+    }
+
+    // Живое пятно с волнистым краем.
     canvas.drawPath(_blob(c, base * (.6 + .3 * level), .05 + .12 * level, 1.6, 1), Paint()..color = color.withValues(alpha: .22));
     canvas.drawPath(_blob(c, base * (.5 + .16 * level), .04 + .08 * level, 2.3, 4), Paint()..color = color.withValues(alpha: .38));
   }
@@ -673,75 +705,3 @@ class _BlobPainter extends CustomPainter {
   bool shouldRepaint(_BlobPainter old) => true;
 }
 
-/// Свечение под голосовое. Пока идёт запись, светлое в ленте мягко светится, а из правого нижнего
-/// угла, от микрофона, веером расходится светлый туман. Без рывков: громче голос — ярче и выше. Шейдер — shaders/glow.frag.
-class VoiceGlow extends StatefulWidget {
-  const VoiceGlow({super.key, required this.active, required this.level, required this.child});
-
-  final bool active;
-
-  /// Громкость 0…1, опрашивается каждый кадр.
-  final double Function() level;
-  final Widget child;
-
-  @override
-  State<VoiceGlow> createState() => _VoiceGlowState();
-}
-
-class _VoiceGlowState extends State<VoiceGlow> with SingleTickerProviderStateMixin {
-  // Шейдеры для ImageFilter есть только у Impeller (iOS, Android); в вебе лента просто стоит.
-  static final Future<ui.FragmentProgram>? _program = kIsWeb ? null : ui.FragmentProgram.fromAsset('shaders/glow.frag');
-  ui.FragmentShader? _shader;
-  late final Ticker _ticker;
-  double _t = 0, _last = 0, _level = 0, _on = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _program?.then((p) => mounted ? setState(() => _shader = p.fragmentShader()) : null).ignore();
-    _ticker = createTicker(_tick);
-    if (widget.active) _ticker.start();
-  }
-
-  @override
-  void didUpdateWidget(VoiceGlow old) {
-    super.didUpdateWidget(old);
-    if (widget.active && !_ticker.isActive) {
-      _last = 0;
-      _ticker.start();
-    }
-  }
-
-  void _tick(Duration elapsed) {
-    final now = elapsed.inMicroseconds / 1e6, dt = (now - _last).clamp(0.0, .033);
-    _last = now;
-    _t += dt;
-    // Громкость: быстро нарастает, медленно спадает — свет дышит, а не мигает.
-    final lv = widget.active ? widget.level() : 0.0;
-    _level += (lv - _level) * (lv > _level ? 6 : 1.8) * dt;
-    _on += ((widget.active ? 1 : 0) - _on) * 4 * dt;
-    if (!widget.active && _on < .01) {
-      _on = _level = 0;
-      _ticker.stop();
-    }
-    setState(() {});
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    _shader?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sh = _shader;
-    if (sh == null || _on < .01 || MediaQuery.disableAnimationsOf(context)) return widget.child;
-    sh
-      ..setFloat(2, _t)
-      ..setFloat(3, _on * (.25 + .75 * _level.clamp(0.0, 1.0)))
-      ..setFloat(4, MediaQuery.devicePixelRatioOf(context));
-    return ImageFiltered(imageFilter: ui.ImageFilter.shader(sh), child: widget.child);
-  }
-}
