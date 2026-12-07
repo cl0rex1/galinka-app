@@ -301,6 +301,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   // Запись голосового.
   bool _rec = false, _locked = false;
+  int? _binned; // отменённая запись летит в корзину: сколько секунд в ней было
   Offset _drag = Offset.zero;
   final _wave = <double>[];
   final _clock = Stopwatch();
@@ -349,6 +350,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     });
     setState(() {
       _rec = true;
+      _binned = null;
       _locked = false;
       _drag = Offset.zero;
     });
@@ -359,19 +361,23 @@ class _ConversationScreenState extends State<ConversationScreen> {
     setState(() => _drag = Offset(o.dx.clamp(-200, 0), o.dy.clamp(-200, 0)));
     if (o.dx < -MicButton.cancelAt) {
       HapticFeedback.lightImpact();
-      _recStop(send: false);
+      _recStop(send: false, bin: true);
     } else if (o.dy < -MicButton.lockAt) {
       HapticFeedback.selectionClick();
       setState(() => _locked = true);
     }
   }
 
-  Future<void> _recStop({required bool send}) async {
+  /// [bin] — запись отменили жестом или кнопкой: показать, как она уходит в корзину.
+  Future<void> _recStop({required bool send, bool bin = false}) async {
     if (!_rec) return;
     _tick?.cancel();
     _clock.stop();
     final ms = _clock.elapsedMilliseconds, wave = compressWave(_wave);
-    setState(() => _rec = _locked = false);
+    setState(() {
+      _rec = _locked = false;
+      if (bin) _binned = ms ~/ 1000;
+    });
     final started = _starting;
     _starting = null;
     if (!(await started ?? false)) return;
@@ -838,7 +844,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       // Состав ряда не меняется во время записи — иначе кнопка микрофона потеряет палец.
                       SizedBox(
                         width: 48,
-                        child: _rec
+                        child: _rec || _binned != null
                             ? null
                             : TapIcon(
                                 tooltip: 'Вложение',
@@ -857,9 +863,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 wave: _wave,
                                 locked: _locked,
                                 dragX: _drag.dx,
-                                onCancel: () => _recStop(send: false),
+                                onCancel: () => _recStop(send: false, bin: true),
                               )
-                            : Container(
+                            : _binned != null
+                                ? BinDrop(seconds: _binned!, onDone: () => setState(() => _binned = null))
+                                : Container(
                           constraints: const BoxConstraints(minHeight: 44),
                           padding: const EdgeInsets.only(left: 16, right: 4),
                           decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(22)),

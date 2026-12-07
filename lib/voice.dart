@@ -353,29 +353,18 @@ class MicButton extends StatelessWidget {
         button: true,
         label: arrow ? 'Отправить' : 'Записать голосовое',
         child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
-          // Замок над кнопкой: тянешь вверх — запись продолжается без пальца.
-          Positioned(
-            bottom: 60,
-            child: AnimatedOpacity(
-              opacity: recording && !locked ? 1 : 0,
-              duration: const Duration(milliseconds: 200),
-              child: Transform.translate(
-                offset: Offset(0, math.max(-30, lift.dy * .3)),
-                child: Container(
-                  width: 40,
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.line2)),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Icon24(Ic.lock, size: 18, color: p.text2),
-                    const SizedBox(height: 6),
-                    Icon24(Ic.up, size: 16, color: p.text2),
-                  ]),
-                ),
-              ),
+          // Замок над кнопкой: тянешь вверх — дужка опускается, на пороге защёлкивается, и запись идёт без пальца.
+          if (recording)
+            Positioned(
+              bottom: 92,
+              child: IgnorePointer(child: _LockPill(up: (-lift.dy / lockAt).clamp(0.0, 1.0), locked: locked)),
             ),
-          ),
-          Transform.translate(
-            offset: Offset(lift.dx.clamp(-cancelAt, 0), lift.dy.clamp(-lockAt, 0)),
+          // Пока палец ведёт — кнопка идёт за ним без задержки; отпустили, отменили или закрепили — возвращается с пружинкой.
+          TweenAnimationBuilder<Offset>(
+            tween: Tween(begin: Offset.zero, end: Offset(lift.dx.clamp(-cancelAt, 0), lift.dy.clamp(-lockAt, 0))),
+            duration: lift == Offset.zero ? const Duration(milliseconds: 420) : Duration.zero,
+            curve: Motion.pop,
+            builder: (_, o, child) => Transform.translate(offset: o, child: child),
             child: Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.center,
@@ -434,6 +423,278 @@ class MicButton extends StatelessWidget {
       ),
     );
   }
+}
+
+double _seg(double v, double a, double b, [Curve c = Curves.linear]) => c.transform(((v - a) / (b - a)).clamp(0.0, 1.0));
+
+/// Плашка с замком над кнопкой записи. Выезжает из кнопки; стрелка под замком зовёт вверх.
+/// Чем выше палец [up], тем ниже дужка и короче плашка. На [locked] дужка защёлкивается,
+/// плашка подпрыгивает, загорается акцентом и улетает вверх.
+class _LockPill extends StatefulWidget {
+  const _LockPill({required this.up, required this.locked});
+
+  final double up;
+  final bool locked;
+
+  @override
+  State<_LockPill> createState() => _LockPillState();
+}
+
+class _LockPillState extends State<_LockPill> with TickerProviderStateMixin {
+  late final _in = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))..forward();
+  late final _hint = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  late final _lock = AnimationController(vsync: this, duration: const Duration(milliseconds: 620), value: widget.locked ? 1 : 0);
+
+  @override
+  void didUpdateWidget(_LockPill old) {
+    super.didUpdateWidget(old);
+    if (widget.locked && !old.locked) {
+      _hint.stop();
+      _lock.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _in.dispose();
+    _hint.dispose();
+    _lock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return AnimatedBuilder(
+      animation: Listenable.merge([_in, _hint, _lock]),
+      builder: (_, _) {
+        final l = _lock.value, up = widget.locked ? 1.0 : widget.up;
+        final show = Motion.pop.transform(_in.value);
+        final snap = _seg(l, 0, .22, Curves.easeOutBack); // дужка защёлкивается
+        final bump = math.sin(math.pi * _seg(l, .05, .4)); // плашка подпрыгивает
+        final fly = _seg(l, .45, 1, Curves.easeInCubic); // и улетает
+        final shut = math.max(up * .75, snap);
+        final glow = _seg(l, .05, .3) * (1 - fly);
+        final h = ui.lerpDouble(84, 52, up)!;
+        // Стрелка мягко поднимается и гаснет, снова и снова; к порогу пропадает совсем.
+        final hy = Curves.easeOut.transform(_hint.value), ha = math.sin(math.pi * _hint.value) * (1 - up) * (1 - l);
+        return Opacity(
+          opacity: (_in.value * 1.6).clamp(0.0, 1.0) * (1 - fly),
+          child: Transform.translate(
+            offset: Offset(0, 24 * (1 - show) - 34 * up - 30 * fly),
+            child: Transform.scale(
+              scale: (.6 + .4 * show) * (1 + .14 * bump) * (1 - .2 * fly),
+              child: Container(
+                width: 44,
+                height: h,
+                decoration: BoxDecoration(
+                  color: Color.lerp(p.surface, p.acc, glow),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: Color.lerp(p.line2, p.acc, glow)!),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .3), blurRadius: 16, offset: const Offset(0, 6))],
+                ),
+                child: Stack(alignment: Alignment.topCenter, children: [
+                  Positioned(
+                    top: 12,
+                    child: CustomPaint(size: const Size.square(22), painter: _LockGlyph(shut, Color.lerp(p.text, p.onAcc, glow)!)),
+                  ),
+                  Positioned(
+                    bottom: 10,
+                    child: Opacity(
+                      opacity: ha,
+                      child: Transform.translate(offset: Offset(0, 6 - 8 * hy), child: Icon24(Ic.up, size: 18, color: p.text2, stroke: 2)),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Замок с дужкой: [shut] 0 — дужка поднята и правая ножка вне корпуса, 1 — закрыт.
+class _LockGlyph extends CustomPainter {
+  _LockGlyph(this.shut, this.color);
+
+  final double shut;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawRRect(RRect.fromLTRBR(5.5, 11, 18.5, 20.5, const Radius.circular(2.5)), pen);
+    // Замочная скважина.
+    canvas.drawLine(const Offset(12, 14.6), const Offset(12, 16.6), pen);
+    final lift = 4 * (1 - shut);
+    canvas.drawPath(
+      Path()
+        ..moveTo(8.5, 11 - lift)
+        ..lineTo(8.5, 7.5 - lift)
+        ..arcToPoint(Offset(15.5, 7.5 - lift), radius: const Radius.circular(3.5))
+        ..lineTo(15.5, 9 - lift + 2 * shut),
+      pen,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LockGlyph old) => old.shut != shut || old.color != color;
+}
+
+/// Отменённая запись уходит в корзину: точка записи становится микрофоном, он подлетает, переворачивается
+/// и падает в выехавшую снизу корзину; крышка открывается, захлопывается, корзина уезжает вниз.
+/// Время записи гаснет и уплывает влево. В конце — [onDone].
+class BinDrop extends StatefulWidget {
+  const BinDrop({super.key, required this.seconds, required this.onDone});
+
+  final int seconds;
+  final VoidCallback onDone;
+
+  @override
+  State<BinDrop> createState() => _BinDropState();
+}
+
+class _BinDropState extends State<BinDrop> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1050));
+  bool _thud = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c
+      ..addListener(() {
+        if (!_thud && _c.value > .66) {
+          _thud = true;
+          HapticFeedback.lightImpact(); // крышка захлопнулась
+        }
+      })
+      ..forward().whenComplete(() => mounted ? widget.onDone() : null);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return SizedBox(
+      height: 44,
+      child: ClipRect(
+        clipper: const _OpenTop(),
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, _) {
+            final t = _c.value;
+            // Микрофон: вырастает из точки, взлетает с переворотом, падает в корзину и исчезает в ней.
+            final grow = _seg(t, 0, .14, Curves.easeOutBack);
+            final rise = _seg(t, .08, .38, Curves.easeOutCubic), fall = _seg(t, .38, .64, Curves.easeInCubic);
+            final micY = -50 * rise + 54 * fall, turn = math.pi * _seg(t, .12, .55, Curves.easeInOut);
+            final micA = 1 - _seg(t, .58, .64);
+            // Корзина: выезжает снизу, открывает крышку, ловит, захлопывает, слегка вздрагивает и уезжает.
+            final up = _seg(t, .22, .42, Curves.easeOutBack), down = _seg(t, .8, 1, Curves.easeInCubic);
+            final lid = _seg(t, .32, .46, Curves.easeOut) * (1 - _seg(t, .6, .68, Curves.easeIn));
+            final shake = math.sin(math.pi * 3 * _seg(t, .66, .8)) * (1 - _seg(t, .66, .8)) * .12;
+            final binY = 40 * (1 - up) + 44 * down;
+            final time = _seg(t, 0, .3, Curves.easeOut);
+            return Stack(clipBehavior: Clip.none, children: [
+              Positioned(
+                left: 33,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: Opacity(
+                    opacity: 1 - time,
+                    child: Transform.translate(
+                      offset: Offset(-24 * time, 0),
+                      child: Text(formatSeconds(widget.seconds), style: TextStyle(fontSize: 15, color: p.text, fontFeatures: const [FontFeature.tabularFigures()])),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 8.5,
+                top: 10,
+                child: Transform.translate(
+                  offset: Offset(0, binY),
+                  child: Transform.rotate(
+                    angle: shake,
+                    alignment: Alignment.bottomCenter,
+                    child: CustomPaint(size: const Size.square(24), painter: _Bin(lid, p.text2)),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 8.5,
+                top: 10,
+                child: Opacity(
+                  opacity: micA,
+                  child: Transform.translate(
+                    offset: Offset(0, micY),
+                    child: Transform.rotate(
+                      angle: turn,
+                      child: Transform.scale(scale: (.35 + .65 * grow) * (1 - .35 * fall), child: Icon24(Ic.mic, color: danger, stroke: 2)),
+                    ),
+                  ),
+                ),
+              ),
+            ]);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Обрезка только снизу: корзина прячется под поле ввода, а микрофон может взлететь над ним.
+class _OpenTop extends CustomClipper<Rect> {
+  const _OpenTop();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(-60, -200, size.width + 60, size.height + 2);
+
+  @override
+  bool shouldReclip(_OpenTop old) => false;
+}
+
+/// Корзина с крышкой на петле слева: [open] 0 — закрыта, 1 — откинута.
+class _Bin extends CustomPainter {
+  _Bin(this.open, this.color);
+
+  final double open;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(svgPath('M6.5 8.5l1.2 11.5h8.6l1.2-11.5M10.3 11.5v5.5M13.7 11.5v5.5'), pen);
+    canvas
+      ..save()
+      ..translate(5, 7)
+      ..rotate(-.85 * open)
+      ..translate(-5, -7);
+    canvas.drawPath(svgPath('M5 7h14M10 7V4.8h4V7'), pen);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_Bin old) => old.open != open || old.color != color;
 }
 
 /// Поле ввода во время записи: точка и время, подсказка «влево — отмена» или живая волна, когда запись закреплена.
