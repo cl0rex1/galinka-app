@@ -661,9 +661,9 @@ class _BlobPainter extends CustomPainter {
     // Сияние: широкий мягкий ореол, громче голос — шире и ярче.
     canvas.drawCircle(
       c,
-      base * (.9 + .55 * level),
+      base * (.85 + .4 * level),
       glow
-        ..color = color.withValues(alpha: .16 + .3 * level)
+        ..color = color.withValues(alpha: .11 + .2 * level)
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 + 18 * level),
     );
 
@@ -671,14 +671,14 @@ class _BlobPainter extends CustomPainter {
     glow.maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
     for (var i = 0; i < 12; i++) {
       final a = i / 12 * 2 * math.pi + t * .25;
-      final len = base * (.75 + (.35 + 1.1 * level) * (.5 + .5 * math.sin(t * 1.7 + i * 2.1)));
+      final len = base * (.75 + (.25 + .75 * level) * (.5 + .5 * math.sin(t * 1.7 + i * 2.1)));
       final w = .05 + .03 * math.sin(t * 1.1 + i);
       final ray = Path()
         ..moveTo(c.dx + math.cos(a - w) * base * .4, c.dy + math.sin(a - w) * base * .4)
         ..lineTo(c.dx + math.cos(a) * len, c.dy + math.sin(a) * len)
         ..lineTo(c.dx + math.cos(a + w) * base * .4, c.dy + math.sin(a + w) * base * .4)
         ..close();
-      canvas.drawPath(ray, glow..color = color.withValues(alpha: .1 + .25 * level));
+      canvas.drawPath(ray, glow..color = color.withValues(alpha: .06 + .16 * level));
     }
 
     // Искры: вылетают из кнопки по спирали и гаснут, с голосом их больше и летят дальше.
@@ -687,12 +687,12 @@ class _BlobPainter extends CustomPainter {
       final seed = i * 7.31;
       final life = (t * (.35 + (i % 5) * .07) + seed) % 1;
       final a = seed + t * (.4 + (i % 3) * .15) + life * 1.2;
-      final r = base * (.55 + life * (.8 + 1.3 * level));
-      final fade = math.sin(life * math.pi) * (i < 8 + 10 * level ? 1 : 0);
+      final r = base * (.55 + life * (.6 + .9 * level));
+      final fade = math.sin(life * math.pi) * (i < 6 + 8 * level ? 1 : 0);
       canvas.drawCircle(
         c + Offset(math.cos(a), math.sin(a)) * r,
         1.2 + 1.8 * (1 - life),
-        glow..color = color.withValues(alpha: (.35 + .55 * level) * fade),
+        glow..color = color.withValues(alpha: (.25 + .4 * level) * fade),
       );
     }
 
