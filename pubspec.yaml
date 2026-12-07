@@ -25,7 +25,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   shaders:
-    - shaders/bass.frag
+    - shaders/glow.frag
   fonts:
     - family: Golos Text
       fonts:

@@ -673,11 +673,10 @@ class _BlobPainter extends CustomPainter {
   bool shouldRepaint(_BlobPainter old) => true;
 }
 
-/// «Бас» под голосовое. В тишине лента стоит; на каждом ударе голоса — резком скачке громкости —
-/// она подаётся вперёд и пружинит, от микрофона прокатывается ударная волна, цвета на миг
-/// расслаиваются, телефон коротко толкает в руку. Сильнее удар — сильнее всё. Шейдер — shaders/bass.frag.
-class BassThump extends StatefulWidget {
-  const BassThump({super.key, required this.active, required this.level, required this.child});
+/// Свечение под голосовое. Пока идёт запись, светлое в ленте мягко светится, а снизу поднимается
+/// светлый туман, который медленно течёт вверх. Без рывков: громче голос — ярче и выше. Шейдер — shaders/glow.frag.
+class VoiceGlow extends StatefulWidget {
+  const VoiceGlow({super.key, required this.active, required this.level, required this.child});
 
   final bool active;
 
@@ -686,18 +685,15 @@ class BassThump extends StatefulWidget {
   final Widget child;
 
   @override
-  State<BassThump> createState() => _BassThumpState();
+  State<VoiceGlow> createState() => _VoiceGlowState();
 }
 
-class _BassThumpState extends State<BassThump> with SingleTickerProviderStateMixin {
+class _VoiceGlowState extends State<VoiceGlow> with SingleTickerProviderStateMixin {
   // Шейдеры для ImageFilter есть только у Impeller (iOS, Android); в вебе лента просто стоит.
-  static final Future<ui.FragmentProgram>? _program = kIsWeb ? null : ui.FragmentProgram.fromAsset('shaders/bass.frag');
+  static final Future<ui.FragmentProgram>? _program = kIsWeb ? null : ui.FragmentProgram.fromAsset('shaders/glow.frag');
   ui.FragmentShader? _shader;
   late final Ticker _ticker;
-  double _t = 0, _last = 0, _fast = 0, _slow = 0, _kickAt = -9, _punch = 0, _punchV = 0;
-  final _waves = <(double, double)>[]; // (когда, сила)
-
-  static const _waveLife = .9, _waveSpeed = 1100.0;
+  double _t = 0, _last = 0, _level = 0, _on = 0;
 
   @override
   void initState() {
@@ -708,7 +704,7 @@ class _BassThumpState extends State<BassThump> with SingleTickerProviderStateMix
   }
 
   @override
-  void didUpdateWidget(BassThump old) {
+  void didUpdateWidget(VoiceGlow old) {
     super.didUpdateWidget(old);
     if (widget.active && !_ticker.isActive) {
       _last = 0;
@@ -720,25 +716,12 @@ class _BassThumpState extends State<BassThump> with SingleTickerProviderStateMix
     final now = elapsed.inMicroseconds / 1e6, dt = (now - _last).clamp(0.0, .033);
     _last = now;
     _t += dt;
+    // Громкость: быстро нарастает, медленно спадает — свет дышит, а не мигает.
     final lv = widget.active ? widget.level() : 0.0;
-    // Удар — когда быстрая громкость заметно обгоняет медленную.
-    _fast += (lv - _fast) * .5;
-    _slow += (lv - _slow) * .05;
-    final hit = _fast - _slow;
-    if (widget.active && hit > .1 && _fast > .22 && _t - _kickAt > .2) {
-      _kickAt = _t;
-      final power = math.min(1.0, hit * 2.2 + _fast * .5);
-      _waves.add((_t, power));
-      if (_waves.length > 3) _waves.removeAt(0);
-      _punchV += power * .55; // пинок пружине
-      power > .55 ? HapticFeedback.mediumImpact() : HapticFeedback.lightImpact();
-    }
-    _waves.removeWhere((w) => _t - w.$1 > _waveLife);
-    // Пружина толчка: быстрый удар, пара затухающих покачиваний.
-    _punchV += (-420 * _punch - 16 * _punchV) * dt;
-    _punch += _punchV * dt;
-    if (!widget.active && _waves.isEmpty && _punch.abs() < .0005 && _punchV.abs() < .005) {
-      _punch = _punchV = 0;
+    _level += (lv - _level) * (lv > _level ? 6 : 1.8) * dt;
+    _on += ((widget.active ? 1 : 0) - _on) * 4 * dt;
+    if (!widget.active && _on < .01) {
+      _on = _level = 0;
       _ticker.stop();
     }
     setState(() {});
@@ -754,27 +737,11 @@ class _BassThumpState extends State<BassThump> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final sh = _shader;
-    final idle = _waves.isEmpty && _punch.abs() < .0005;
-    if (sh == null || idle || MediaQuery.disableAnimationsOf(context)) return widget.child;
-    return LayoutBuilder(builder: (context, c) {
-      final r = [0.0, 0.0, 0.0], s = [0.0, 0.0, 0.0];
-      for (var i = 0; i < _waves.length; i++) {
-        final age = _t - _waves[i].$1, q = age / _waveLife;
-        r[i] = 30 + age * _waveSpeed;
-        s[i] = _waves[i].$2 * (1 - q) * (1 - q);
-      }
-      sh
-        ..setFloat(2, c.maxWidth - 30) // микрофон — под правым нижним углом ленты
-        ..setFloat(3, c.maxHeight + 30)
-        ..setFloat(4, _punch.clamp(-.02, .06))
-        ..setFloat(5, r[0])
-        ..setFloat(6, r[1])
-        ..setFloat(7, r[2])
-        ..setFloat(8, s[0])
-        ..setFloat(9, s[1])
-        ..setFloat(10, s[2])
-        ..setFloat(11, MediaQuery.devicePixelRatioOf(context));
-      return ImageFiltered(imageFilter: ui.ImageFilter.shader(sh), child: widget.child);
-    });
+    if (sh == null || _on < .01 || MediaQuery.disableAnimationsOf(context)) return widget.child;
+    sh
+      ..setFloat(2, _t)
+      ..setFloat(3, _on * (.25 + .75 * _level.clamp(0.0, 1.0)))
+      ..setFloat(4, MediaQuery.devicePixelRatioOf(context));
+    return ImageFiltered(imageFilter: ui.ImageFilter.shader(sh), child: widget.child);
   }
 }
