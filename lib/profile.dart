@@ -8,6 +8,7 @@ import 'conversation.dart';
 import 'home.dart';
 import 'icons.dart';
 import 'theme.dart';
+import 'viewer.dart';
 import 'voice.dart';
 import 'widgets.dart';
 
@@ -26,10 +27,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late bool _muted = widget.chat.muted;
   int _tab = 0;
 
+  /// Один и тот же список между перестройками: по нему снимок находит свою миниатюру при закрытии просмотра.
+  late final _photos = [for (final m in widget.messages) ...?m.photos];
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal, c = widget.chat;
-    final photos = [for (final m in widget.messages) ...?m.photos];
+    final photos = _photos;
     final files = [for (final m in widget.messages) if (m.file != null) m];
     final voices = [for (final m in widget.messages) if (m.wave != null) m];
     final members = demoContacts.take((c.members - 1).clamp(0, 5)).toList();
@@ -103,7 +107,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: [for (final s in photos) ClipRRect(borderRadius: BorderRadius.circular(6), child: Photo(s))],
+              children: [for (var i = 0; i < photos.length; i++) PhotoTile(photos, i, radius: 6)],
             ),
       1 => files.isEmpty
           ? empty('Пока нет файлов')

@@ -8,6 +8,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'appearance.dart';
 import 'icons.dart';
 import 'theme.dart';
+import 'viewer.dart';
 import 'widgets.dart';
 
 typedef FileInfo = ({String name, String size});
@@ -84,15 +85,16 @@ class PhotoGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const w = 236.0, gap = 2.0;
-    Widget tile(Object s) => ClipRRect(borderRadius: BorderRadius.circular(4), child: Photo(s));
-    if (photos.length == 1) return SizedBox(width: w, height: 176, child: tile(photos[0]));
+    // Касание открывает просмотр на весь экран.
+    Widget tile(int i) => PhotoTile(photos, i);
+    if (photos.length == 1) return SizedBox(width: w, height: 176, child: tile(0));
     return SizedBox(
       width: w,
       child: Wrap(spacing: gap, runSpacing: gap, children: [
-        for (final (i, s) in photos.indexed)
+        for (var i = 0; i < photos.length; i++)
           i == 0 && photos.length.isOdd
-              ? SizedBox(width: w, height: 150, child: tile(s))
-              : SizedBox(width: (w - gap) / 2, height: photos.length == 2 ? 140 : (w - gap) / 2, child: tile(s)),
+              ? SizedBox(width: w, height: 150, child: tile(i))
+              : SizedBox(width: (w - gap) / 2, height: photos.length == 2 ? 140 : (w - gap) / 2, child: tile(i)),
       ]),
     );
   }
