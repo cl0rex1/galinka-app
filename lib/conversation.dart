@@ -657,6 +657,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   );
                 },
               ),
+                  // Пока пишется голосовое — пузыри и волны света от кнопки микрофона.
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 450),
+                        child: _rec && !MediaQuery.disableAnimationsOf(context)
+                            ? VoiceAura(key: const ValueKey('aura'), level: () => _wave.isEmpty ? 0 : _wave.last, color: p.acc)
+                            : const SizedBox.expand(),
+                      ),
+                    ),
+                  ),
             ],
               ),
             ),
