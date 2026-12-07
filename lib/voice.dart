@@ -673,8 +673,8 @@ class _BlobPainter extends CustomPainter {
   bool shouldRepaint(_BlobPainter old) => true;
 }
 
-/// Свечение под голосовое. Пока идёт запись, светлое в ленте мягко светится, а снизу поднимается
-/// светлый туман, который медленно течёт вверх. Без рывков: громче голос — ярче и выше. Шейдер — shaders/glow.frag.
+/// Свечение под голосовое. Пока идёт запись, светлое в ленте мягко светится, а из правого нижнего
+/// угла, от микрофона, веером расходится светлый туман. Без рывков: громче голос — ярче и выше. Шейдер — shaders/glow.frag.
 class VoiceGlow extends StatefulWidget {
   const VoiceGlow({super.key, required this.active, required this.level, required this.child});
 

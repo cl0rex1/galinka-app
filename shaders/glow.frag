@@ -1,8 +1,8 @@
 #version 460 core
 #include <flutter/runtime_effect.glsl>
 
-// Свечение под голосовое: светлое в ленте мягко светится (bloom), снизу от поля ввода
-// поднимается светлый туман, который медленно течёт вверх. Громче голос — ярче и выше.
+// Свечение под голосовое: светлое в ленте мягко светится (bloom), из правого нижнего угла,
+// от микрофона, веером расходится светлый туман. Громче голос — ярче и выше.
 uniform vec2 uSize;     // ставит движок, в физических пикселях
 uniform float uTime;    // секунды
 uniform float uLevel;   // 0…1, сглаженная громкость вместе с появлением
@@ -58,15 +58,19 @@ void main() {
   float inside = smoothstep(0.25, 0.6, max(self, near / 4.0));
   float halo = cov * (1.0 - smoothstep(0.5, 0.8, cov)) * (1.0 - inside);
 
-  // Туман света снизу: высота и плотность растут с голосом, клубы текут вверх.
-  float fromBottom = (size.y - p.y) / size.y;
-  float reach = 0.22 + 0.5 * uLevel;
-  float fall = exp(-fromBottom / reach);
-  vec2 np = vec2(p.x / 140.0, p.y / 140.0 + uTime * 0.35);
-  float cloud = fbm(np + vec2(sin(uTime * 0.2), 0.0)) * 1.4 - 0.25;
-  float side = 0.75 + 0.25 * sin(p.x / size.x * 3.14159 * 2.0 + uTime * 0.6);
-  float fog = max(cloud, 0.0) * fall * side;
-  float floor = exp(-fromBottom / (0.06 + 0.1 * uLevel));
+  // Свет идёт из правого нижнего угла, от микрофона: клубы тумана расходятся от него веером,
+  // с голосом дотягиваются дальше и гуще.
+  vec2 corner = vec2(size.x - 30.0, size.y + 30.0);
+  vec2 rel = p - corner;
+  float d = length(rel) / size.y;
+  float reach = 0.25 + 0.55 * uLevel;
+  float fall = exp(-d / reach);
+  float ang = atan(rel.y, rel.x);
+  vec2 np = vec2(ang * 3.2, length(rel) / 120.0 - uTime * 0.45);
+  float cloud = fbm(np) * 1.5 - 0.3;
+  float fog = max(cloud, 0.0) * fall;
+  float floor = exp(-d / (0.1 + 0.14 * uLevel));
+  halo *= 0.3 + 0.7 * exp(-d / (0.45 + 0.5 * uLevel));
   vec3 tint = vec3(0.86, 0.9, 1.0);
 
   // Внутри светлых пузырей туман не ложится — текст в них остаётся чётким.
