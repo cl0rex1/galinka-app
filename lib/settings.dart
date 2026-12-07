@@ -67,7 +67,7 @@ class _CrashLog extends StatelessWidget {
             if (log.isNotEmpty) ...[
               QuietButton('Скопировать отчёт', onTap: () async {
                 await Crash.copy();
-                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Отчёт скопирован')));
+                if (context.mounted) showToast(context, 'Отчёт скопирован', icon: Ic.copy);
               }),
               QuietButton('Очистить', onTap: Crash.clear),
             ],

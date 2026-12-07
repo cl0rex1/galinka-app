@@ -111,24 +111,13 @@ class _HomeScreenState extends State<HomeScreen> {
   void _put(ChatPreview old, ChatPreview neu) => setState(() => _chats[_chats.indexOf(old)] = neu);
 
   /// Плашка внизу с «Вернуть»: удаление и архив отменяются одним нажатием.
-  void _undo(String text, VoidCallback back) {
-    final p = context.pal;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(text, style: TextStyle(color: p.bg)),
-        backgroundColor: p.text,
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 100),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        action: SnackBarAction(label: 'Вернуть', textColor: p.bg, onPressed: () => setState(back)),
-      ));
-  }
+  void _undo(String text, String icon, VoidCallback back) =>
+      showToast(context, text, icon: icon, action: 'Вернуть', onAction: () => setState(back), bottom: 96);
 
   void _remove(ChatPreview c) {
     final i = _chats.indexOf(c);
     setState(() => _chats.removeAt(i));
-    _undo('Чат «${c.name}» удалён', () => _chats.contains(c) ? null : _chats.insert(math.min(i, _chats.length), c));
+    _undo('Чат «${c.name}» удалён', Ic.trash, () => _chats.contains(c) ? null : _chats.insert(math.min(i, _chats.length), c));
   }
 
   void _archive(ChatPreview c) {
@@ -138,11 +127,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _archived.insert(0, c);
     });
     // Чат могли уже вернуть из архива — тогда «Вернуть» ничего не делает.
-    _undo('Чат «${c.name}» в архиве', () => _archived.remove(c) ? _chats.insert(math.min(i, _chats.length), c) : null);
+    _undo('Чат «${c.name}» в архиве', Ic.archive, () => _archived.remove(c) ? _chats.insert(math.min(i, _chats.length), c) : null);
   }
 
   void _unarchive(ChatPreview c) {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    hideToast();
     setState(() {
       _archived.remove(c);
       _chats.insert(0, c);
@@ -179,7 +168,7 @@ class _HomeScreenState extends State<HomeScreen> {
         last: false,
         icon: Ic.archive,
         onTap: () {
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          hideToast();
           Navigator.of(context)
             .push(slideRoute(_ArchiveScreen(chats: _archived, onRestore: _unarchive)))
             .then((_) => mounted ? setState(() {}) : null);

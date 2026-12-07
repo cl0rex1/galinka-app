@@ -177,7 +177,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     for (final m in _pickedInOrder) {
       _delete(m);
     }
-    _toast(n == 1 ? 'Удалено' : 'Удалено: $n');
+    _toast(n == 1 ? 'Сообщение удалено' : 'Удалено сообщений: $n', Ic.trash);
   }
 
   /// Одно сообщение — его текст; несколько — «Кто: текст» по строке на сообщение.
@@ -187,7 +187,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     setState(_picked.clear);
-    _toast('Скопировано');
+    _toast('Скопировано', Ic.copy);
   }
 
   /// Переслать: выбрать чат в шторке. В этот же чат копии встают в ленту, в другой — появятся, когда его откроют.
@@ -248,7 +248,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       copies.forEach(_post);
     } else {
       forwarded.putIfAbsent(to.name, () => []).addAll(copies);
-      _toast(to.saved ? 'Сохранено в Избранное' : 'Переслано в «${to.name}»', wide: true);
+      to.saved ? _toast('Сохранено в Избранное', Ic.bookmark) : _toast('Переслано в «${to.name}»', Ic.forward);
     }
   }
 
@@ -319,7 +319,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
             setState(() => _rec = false);
           }
           kIsWeb
-              ? _toast('Разрешите микрофон в настройках браузера', wide: true)
+              ? _toast('Разрешите микрофон в настройках браузера', Ic.mic)
               : showMicAccess(context);
         }
         return ok;
@@ -378,7 +378,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (!send || ms < 1000) {
       await _recorder.cancel();
       // Запись стартует почти сразу, так что быстрое касание — это просто касание.
-      if (send && mounted) ms < 350 ? _toast('Удерживайте, чтобы записать', wide: true) : _toast('Слишком коротко');
+      if (send && mounted) ms < 350 ? _toast('Удерживайте, чтобы записать', Ic.mic) : _toast('Слишком коротко', Ic.mic);
       return;
     }
     final audio = await _recorder.stop();
@@ -425,7 +425,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
         _replyTo(m);
       case 'copy':
         await Clipboard.setData(ClipboardData(text: m.text));
-        if (mounted) _toast('Скопировано');
+        if (mounted) _toast('Скопировано', Ic.copy);
       case 'edit':
         _input.text = m.text;
         _input.selection = TextSelection.collapsed(offset: m.text.length);
@@ -462,19 +462,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
         ),
       );
 
-  void _toast(String text, {bool wide = false}) {
-    final p = context.pal, w = MediaQuery.sizeOf(context).width, side = wide ? 16.0 : w / 2 - 80;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(text, textAlign: TextAlign.center, style: TextStyle(color: p.bg, fontWeight: FontWeight.w500)),
-        backgroundColor: p.text,
-        behavior: SnackBarBehavior.floating,
-        shape: const StadiumBorder(),
-        margin: EdgeInsets.fromLTRB(side, 0, side, 84),
-        duration: Duration(milliseconds: wide ? 4000 : 1400),
-      ));
-  }
+  /// Уведомление над полем ввода.
+  void _toast(String text, String icon) => showToast(context, text, icon: icon, bottom: 76);
 
   void _delete(Msg m) {
     final i = _msgs.indexOf(m), fromNewest = _msgs.length - 1 - i, group = widget.chat.group;
@@ -916,7 +905,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         drag: _drag,
                         level: () => _wave.isEmpty ? 0 : _wave.last,
                         onSend: () => _rec ? _recStop(send: true) : _send(),
-                        onTapMic: () => _toast('Удерживайте, чтобы записать', wide: true),
+                        onTapMic: () => _toast('Удерживайте, чтобы записать', Ic.mic),
                         onDown: () => _mic(),
                         onUp: () => _rec && !_locked ? _recStop(send: false) : _micOff(),
                         onStart: _recStart,

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
+import 'icons.dart';
 import 'theme.dart';
 
 /// Кнопка чуть проседает под пальцем и пружинит обратно. Нажатие ловит сам ребёнок (InkWell, TextButton):
@@ -193,6 +195,140 @@ class Segmented extends StatelessWidget {
           ),
         ]);
       }),
+    );
+  }
+}
+
+/// Уведомление внизу экрана: плашка в цвет панелей с иконкой слева, текстом и, если нужно, кнопкой
+/// вроде «Вернуть». На экране всегда одно — новое заменяет старое. Выезжает снизу с пружинкой,
+/// уходит растворяясь; касание прячет сразу. [bottom] — отступ над панелью экрана (полем ввода, меню).
+void showToast(BuildContext context, String text, {required String icon, String? action, VoidCallback? onAction, double bottom = 24}) {
+  hideToast();
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final key = GlobalKey<_ToastState>();
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _Toast(
+      key: key,
+      text: text,
+      icon: icon,
+      action: action,
+      onAction: onAction,
+      bottom: bottom,
+      // Короткое — 1,8 с; длинное и с кнопкой — дольше, чтобы успеть прочитать и нажать.
+      hold: Duration(milliseconds: action != null ? 4000 : text.length > 28 ? 3000 : 1800),
+      onGone: () {
+        if (_toast?.$1 == entry) _toast = null;
+        entry.remove();
+      },
+    ),
+  );
+  _toast = (entry, key);
+  overlay.insert(entry);
+}
+
+/// Спрятать уведомление, если оно есть: например, перед переходом на другой экран.
+void hideToast() => _toast?.$2.currentState?.close();
+
+(OverlayEntry, GlobalKey<_ToastState>)? _toast;
+
+class _Toast extends StatefulWidget {
+  const _Toast({super.key, required this.text, required this.icon, required this.hold, required this.bottom, required this.onGone, this.action, this.onAction});
+
+  final String text, icon;
+  final String? action;
+  final VoidCallback? onAction;
+  final Duration hold;
+  final double bottom;
+  final VoidCallback onGone;
+
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 380), reverseDuration: const Duration(milliseconds: 180))
+    ..forward();
+  late final _timer = Timer(widget.hold, close);
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer; // запустить отсчёт
+  }
+
+  void close() {
+    if (_closing || !mounted) return;
+    _closing = true;
+    _c.reverse().whenComplete(widget.onGone);
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, mq = MediaQuery.of(context);
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: mq.viewInsets.bottom + mq.padding.bottom + widget.bottom,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, child) {
+            final v = _c.status == AnimationStatus.reverse ? _c.value : Motion.pop.transform(_c.value);
+            return Opacity(
+              opacity: _c.value.clamp(0.0, 1.0),
+              child: Transform.translate(offset: Offset(0, 16 * (1 - v)), child: Transform.scale(scale: .94 + .06 * v, child: child)),
+            );
+          },
+          // Поверх всего, вне экрана: свой Material, иначе у текста нет стиля и он подчёркнут.
+          child: Material(
+            type: MaterialType.transparency,
+            child: GestureDetector(
+            onTap: close,
+            child: Semantics(
+              liveRegion: true,
+              child: Container(
+                padding: EdgeInsets.fromLTRB(14, 11, widget.action != null ? 6 : 16, 11),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: p.line),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .35), blurRadius: 24, offset: const Offset(0, 8))],
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon24(widget.icon, size: 20, color: p.text),
+                  const SizedBox(width: 10),
+                  Flexible(child: Text(widget.text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.text))),
+                  if (widget.action != null) ...[
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        widget.onAction?.call();
+                        close();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        child: Text(widget.action!, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.acc)),
+                      ),
+                    ),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+          ),
+        ),
+      ),
     );
   }
 }
