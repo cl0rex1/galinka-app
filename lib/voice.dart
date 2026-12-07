@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -97,7 +98,7 @@ class WavePainter extends CustomPainter {
   bool shouldRepaint(WavePainter old) => old.progress != progress || old.wave != wave || old.played != played || old.rest != rest;
 }
 
-/// Голосовое в пузыре: кнопка, волна, время. Волна закрашивается по ходу; тап по волне — перемотка.
+/// Голосовое в пузыре: кнопка, волна, время и скорость. Волна закрашивается по ходу; касание или протяжка по волне — перемотка.
 class VoiceBody extends StatefulWidget {
   const VoiceBody({super.key, required this.wave, required this.seconds, required this.out, this.audio});
 
@@ -112,8 +113,16 @@ class VoiceBody extends StatefulWidget {
   State<VoiceBody> createState() => _VoiceBodyState();
 }
 
+/// 1×, 1,5×, 2× — с запятой, по-русски.
+String _label(double v) => '${v == v.roundToDouble() ? v.toInt() : v.toString().replaceAll('.', ',')}×';
+
 class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: Duration(seconds: widget.seconds))
+  /// Скорость одна на все голосовые, как в других мессенджерах: включил 2× — следующее тоже 2×.
+  /// ponytail: живёт до перезапуска; сохранять в настройках, если попросят.
+  static double _speed = 1;
+  static const _speeds = [1.0, 1.5, 2.0];
+
+  late final AnimationController _c = AnimationController(vsync: this, duration: _demoLength)
     ..addStatusListener((s) {
       if (s == AnimationStatus.completed) _c.value = 0;
     });
@@ -142,6 +151,9 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
 
   Duration get _total => _length > Duration.zero ? _length : Duration(seconds: math.max(1, widget.seconds));
 
+  /// Демо без записи «играет» таймером: на 2× он идёт вдвое быстрее.
+  Duration get _demoLength => Duration(milliseconds: (widget.seconds * 1000 / _speed).round());
+
   @override
   void dispose() {
     _player?.dispose();
@@ -152,7 +164,21 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
   void _toggle() {
     final pl = _player;
     if (pl == null) return _c.isAnimating ? _c.stop() : _c.forward().ignore();
-    _playing ? pl.pause() : pl.resume();
+    if (_playing) return pl.pause().ignore();
+    // На iOS скорость, выставленная на паузе, сама запускает звук, поэтому ставим её после старта.
+    pl.resume().then((_) => _speed != 1 ? pl.setPlaybackRate(_speed) : null).ignore();
+  }
+
+  void _nextSpeed() {
+    HapticFeedback.selectionClick();
+    setState(() => _speed = _speeds[(_speeds.indexOf(_speed) + 1) % _speeds.length]);
+    final pl = _player;
+    if (pl == null) {
+      _c.duration = _demoLength;
+      if (_c.isAnimating) _c.forward(); // продолжает с того же места уже с новой скоростью
+    } else if (_playing) {
+      pl.setPlaybackRate(_speed);
+    }
   }
 
   void _seek(double x) {
@@ -199,10 +225,49 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            formatSeconds(_on || _c.value > 0 ? (widget.seconds * _c.value).floor() : widget.seconds),
-            style: TextStyle(fontSize: 12, color: meta, fontFeatures: const [FontFeature.tabularFigures()]),
-          ),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              formatSeconds(_on || _c.value > 0 ? (widget.seconds * _c.value).floor() : widget.seconds),
+              style: TextStyle(fontSize: 12, color: meta, fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+            // Скорость появляется, когда голосовое начали слушать; касание — 1× → 1,5× → 2×.
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Motion.screen,
+              child: _on || _c.value > 0
+                  ? Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Semantics(
+                        button: true,
+                        label: 'Скорость ${_label(_speed)}',
+                        excludeSemantics: true,
+                        child: Press(
+                          scale: .88,
+                          child: GestureDetector(
+                            onTap: _nextSpeed,
+                            child: Container(
+                              height: 18,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(color: meta.withValues(alpha: .16), borderRadius: BorderRadius.circular(9)),
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                switchInCurve: Motion.pop,
+                                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
+                                child: Text(
+                                  _label(_speed),
+                                  key: ValueKey(_speed),
+                                  style: TextStyle(fontSize: 11, height: 1, fontWeight: FontWeight.w700, color: _speed == 1 ? meta : fg),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  : const SizedBox(height: 18),
+            ),
+          ]),
         ]),
       ]),
     );
