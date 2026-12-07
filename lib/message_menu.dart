@@ -83,7 +83,9 @@ class _Menu extends StatelessWidget {
       ('reply', Ic.reply, 'Ответить'),
       if (copy) ('copy', Ic.copy, 'Копировать'),
       if (edit) ('edit', Ic.pen, 'Изменить'),
+      ('forward', Ic.forward, 'Переслать'),
       ('pin', Ic.pin, pinned ? 'Открепить' : 'Закрепить'),
+      ('select', Ic.select, 'Выбрать'),
       ('delete', Ic.trash, 'Удалить'),
     ];
     final menuH = items.length * _itemH + _infoH;

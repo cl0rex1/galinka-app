@@ -38,6 +38,8 @@ abstract final class Ic {
   static const archive = 'M4 5h16v4H4ZM5.5 9v10h13V9M12 11.5v5m-2.5-2.5 2.5 2.5 2.5-2.5';
   static const unarchive = 'M4 5h16v4H4ZM5.5 9v10h13V9M12 16.5v-5m-2.5 2.5 2.5-2.5 2.5 2.5';
   static const trash = 'M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13';
+  static const forward = 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6v1';
+  static final select = '${_circle(12, 12, 8.5)}M8.3 12.3l2.5 2.5 4.9-5.3';
   static const reply ='M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1';
   static const send = 'M12 19V5M6 11l6-6 6 6';
   static const palette = 'M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.9 1.4-1.9-.5-1.3.3-2.6 1.7-2.6H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5ZM7.5 11.5h.01M10 7.5h.01M15 8h.01';

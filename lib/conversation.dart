@@ -20,13 +20,16 @@ import 'widgets.dart';
 
 class Msg {
   const Msg(this.text, this.time,
-      {this.author, this.read = false, this.reply, this.wave, this.seconds = 0, this.photos, this.file, this.audio, this.edited = false});
+      {this.author, this.read = false, this.reply, this.wave, this.seconds = 0, this.photos, this.file, this.audio, this.edited = false, this.forwardFrom});
 
   final String text, time;
   final bool edited;
 
   /// То же сообщение с новым текстом и пометкой «изм.».
-  Msg withText(String t) => Msg(t, time, author: author, read: read, reply: reply, photos: photos, file: file, edited: true);
+  Msg withText(String t) => Msg(t, time, author: author, read: read, reply: reply, photos: photos, file: file, edited: true, forwardFrom: forwardFrom);
+
+  /// Пересланное: чьё оно было («Вы» — своё). Имя не склоняется, поэтому «Переслано · Маша», а не «от Маша».
+  final String? forwardFrom;
 
   /// null — своё сообщение.
   final String? author;
@@ -76,6 +79,10 @@ const _private = [
 ];
 
 /// Переписка чата. ponytail: все группы делят одну демо-переписку, остальные чаты — одну личную.
+/// Пересланное в чаты за этот запуск, по имени чата: появляется, когда чат откроют.
+/// ponytail: живёт до перезапуска; с сервером пересылка станет обычной отправкой.
+final forwarded = <String, List<Msg>>{};
+
 List<Msg> demoMessages(ChatPreview c) => c.fresh
     ? const []
     : c.saved
@@ -110,7 +117,7 @@ class ConversationScreen extends StatefulWidget {
 }
 
 class _ConversationScreenState extends State<ConversationScreen> {
-  late final _msgs = [...demoMessages(widget.chat)];
+  late final _msgs = [...demoMessages(widget.chat), ...?forwarded[widget.chat.name]];
   final _list = GlobalKey<AnimatedListState>();
   final _input = TextEditingController();
   final _focus = FocusNode();
@@ -144,6 +151,102 @@ class _ConversationScreenState extends State<ConversationScreen> {
           if (focus != null) Future.delayed(const Duration(milliseconds: 300), () => mounted ? _jumpTo(focus) : null);
         },
       )));
+
+  /// Выбранные сообщения. Пока выбрано хоть одно, касание отмечает сообщение, а внизу вместо поля — действия.
+  final _picked = <Msg>{};
+  bool get _picking => _picked.isNotEmpty;
+
+  void _toggle(Msg m) {
+    HapticFeedback.selectionClick();
+    setState(() => _picked.contains(m) ? _picked.remove(m) : _picked.add(m));
+  }
+
+  void _pick(Msg m) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _emoji = false;
+      _picked.add(m);
+    });
+  }
+
+  /// Выбранные в порядке ленты, сверху вниз.
+  List<Msg> get _pickedInOrder => [for (final m in _msgs) if (_picked.contains(m)) m];
+
+  void _deletePicked() {
+    final n = _picked.length;
+    for (final m in _pickedInOrder) {
+      _delete(m);
+    }
+    _toast(n == 1 ? 'Удалено' : 'Удалено: $n');
+  }
+
+  /// Одно сообщение — его текст; несколько — «Кто: текст» по строке на сообщение.
+  Future<void> _copyPicked() async {
+    final ms = _pickedInOrder;
+    final text = ms.length == 1 ? ms.single.text : ms.map((m) => '${_who(m)}: ${m.text.isNotEmpty ? m.text : m.preview}').join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    setState(_picked.clear);
+    _toast('Скопировано');
+  }
+
+  /// Переслать: выбрать чат в шторке. В этот же чат копии встают в ленту, в другой — появятся, когда его откроют.
+  Future<void> _forward(List<Msg> ms) async {
+    final p = context.pal;
+    final to = await showModalBottomSheet<ChatPreview>(
+      context: context,
+      backgroundColor: p.surface,
+      showDragHandle: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (sheet) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(ms.length == 1 ? 'Переслать' : 'Переслать: ${ms.length}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final c in demoChats)
+                      InkWell(
+                        onTap: () => Navigator.of(sheet).pop(c),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                          child: Row(children: [
+                            Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.text))),
+                          ]),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (to == null || !mounted) return;
+    final copies = [
+      for (final m in ms)
+        Msg(m.text, _now(), wave: m.wave, seconds: m.seconds, photos: m.photos, file: m.file, audio: m.audio, forwardFrom: m.forwardFrom ?? _who(m)),
+    ];
+    setState(_picked.clear);
+    if (to.name == widget.chat.name) {
+      copies.forEach(_post);
+    } else {
+      forwarded.putIfAbsent(to.name, () => []).addAll(copies);
+      _toast('Переслано в «${to.name}»', wide: true);
+    }
+  }
 
   /// Пузырь, над которым открыто меню: в ленте он прячется, чтобы под размытием не было двойника.
   Msg? _menuFor;
@@ -331,6 +434,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
         if (e != null && mounted) setState(() => _reactions[m] == e ? _reactions.remove(m) : _reactions[m] = e);
       case 'pin':
         setState(() => _pin = _pin == m.preview ? null : m.preview);
+      case 'forward':
+        _forward([m]);
+      case 'select':
+        _pick(m);
       case 'delete':
         _delete(m);
       default:
@@ -366,6 +473,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     final i = _msgs.indexOf(m), fromNewest = _msgs.length - 1 - i, group = widget.chat.group;
     _msgs.removeAt(i);
     _reactions.remove(m);
+    _picked.remove(m);
     if (_reply == m) _reply = null;
     if (_editing == m) _stopEditing();
     _list.currentState!.removeItem(
@@ -462,7 +570,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 : 'был недавно',
             style: TextStyle(fontSize: 13, color: !c.group && c.online ? p.acc : p.text2),
           );
-    return Scaffold(
+    // «Назад» в выборе сначала снимает выбор.
+    return PopScope(
+      canPop: !_picking,
+      onPopInvokedWithResult: (didPop, _) => didPop ? null : setState(_picked.clear),
+      child: Scaffold(
       body: SafeArea(
         child: Column(
           children: [
@@ -473,7 +585,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: p.line, width: .5)),
               ),
-              child: Row(
+              child: _picking
+                  ? Row(children: [
+                      TapIcon(tooltip: 'Отменить выбор', onPressed: () => setState(_picked.clear), icon: Icon24(Ic.close, color: p.text)),
+                      const SizedBox(width: 4),
+                      Text('Выбрано: ${_picked.length}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
+                    ])
+                  : Row(
                 children: [
                   TapIcon(
                     tooltip: 'Назад',
@@ -594,9 +712,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 itemBuilder: (context, i, animation) {
                   final m = _at(i)!, newer = _at(i - 1), older = _at(i + 1);
                   final runEnd = newer == null || newer.author != m.author, runStart = older == null || older.author != m.author;
-                  final bubble = _SwipeReply(
-                    onReply: () => _replyTo(m),
-                    child: Builder(
+                  final core = Builder(
                       builder: (bubbleContext) {
                         final b = _Bubble(
                           m,
@@ -607,27 +723,46 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           reaction: _reactions[m],
                           onQuote: m.reply == null ? null : () => _jumpTo(m.reply!),
                         );
+                        // В выборе касание по строке отмечает сообщение, а сам пузырь не нажимается.
                         return GestureDetector(
-                          onLongPress: () => _menu(bubbleContext, m, b),
-                          onSecondaryTap: () => _menu(bubbleContext, m, b),
-                          child: Opacity(opacity: _menuFor == m ? 0 : 1, child: b),
+                          onLongPress: _picking ? null : () => _menu(bubbleContext, m, b),
+                          onSecondaryTap: _picking ? null : () => _menu(bubbleContext, m, b),
+                          child: AbsorbPointer(absorbing: _picking, child: Opacity(opacity: _menuFor == m ? 0 : 1, child: b)),
                         );
                       },
-                    ),
                   );
+                  final bubble = _picking ? core : _SwipeReply(onReply: () => _replyTo(m), child: core);
+                  final on = _picked.contains(m);
                   final item = Column(
                     children: [
                       if (older == null) const _DatePill('Сегодня'),
                       Padding(
                         key: _rows.putIfAbsent(m, GlobalKey.new),
                         padding: EdgeInsets.only(top: runStart && older != null ? 12 : 3),
-                        child: AnimatedContainer(
-                          duration: Duration(milliseconds: _flash == m ? 160 : 700),
-                          decoration: BoxDecoration(
-                            color: _flash == m ? p.acc.withValues(alpha: .22) : p.acc.withValues(alpha: 0),
-                            borderRadius: BorderRadius.circular(22),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _picking ? () => _toggle(m) : null,
+                          child: AnimatedContainer(
+                            duration: Duration(milliseconds: _flash == m ? 160 : on ? 120 : 700),
+                            decoration: BoxDecoration(
+                              color: p.acc.withValues(alpha: _flash == m ? .22 : on ? .12 : 0),
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                            child: Row(children: [
+                              // Кружок выбора выезжает слева и сдвигает ленту.
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 240),
+                                curve: Motion.screen,
+                                width: _picking ? 34 : 0,
+                                child: UnconstrainedBox(
+                                  alignment: Alignment.centerLeft,
+                                  clipBehavior: Clip.hardEdge,
+                                  child: SizedBox(width: 34, child: Center(child: _Check(on))),
+                                ),
+                              ),
+                              Expanded(child: bubble),
+                            ]),
                           ),
-                          child: bubble,
                         ),
                       ),
                     ],
@@ -661,8 +796,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
             ],
               ),
             ),
-            // Поле ввода
-            Container(
+            // Поле ввода; в выборе — действия над выбранным
+            if (_picking) _PickBar(
+              canCopy: _picked.any((m) => m.text.isNotEmpty),
+              onDelete: _deletePicked,
+              onCopy: _copyPicked,
+              onForward: () => _forward(_pickedInOrder),
+            ) else Container(
               padding: const EdgeInsets.fromLTRB(4, 8, 8, 10),
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: p.line, width: .5)),
@@ -813,6 +953,69 @@ class _ConversationScreenState extends State<ConversationScreen> {
           ],
         ),
       ),
+    ),
+    );
+  }
+}
+
+/// Кружок выбора у сообщения: пустой или залитый с галочкой.
+class _Check extends StatelessWidget {
+  const _Check(this.on);
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      width: 22,
+      height: 22,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: on ? p.acc : Colors.transparent,
+        border: Border.all(color: on ? p.acc : p.text2, width: 1.5),
+      ),
+      child: on ? Icon24(Ic.sent, size: 15, color: p.onAcc, stroke: 2.4) : null,
+    );
+  }
+}
+
+/// Нижняя панель выбора вместо поля ввода.
+class _PickBar extends StatelessWidget {
+  const _PickBar({required this.canCopy, required this.onDelete, required this.onCopy, required this.onForward});
+
+  final bool canCopy;
+  final VoidCallback onDelete, onCopy, onForward;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    Widget act(String icon, String label, VoidCallback? onTap) => Expanded(
+          child: Opacity(
+            opacity: onTap == null ? .35 : 1,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon24(icon, size: 22, color: p.text),
+                  const SizedBox(height: 3),
+                  Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.text)),
+                ]),
+              ),
+            ),
+          ),
+        );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: p.line, width: .5))),
+      child: Row(children: [
+        act(Ic.trash, 'Удалить', onDelete),
+        act(Ic.copy, 'Копировать', canCopy ? onCopy : null),
+        act(Ic.forward, 'Переслать', onForward),
+      ]),
     );
   }
 }
@@ -1004,6 +1207,18 @@ class _Bubble extends StatelessWidget {
                 m.author!,
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text),
               ),
+            ),
+          if (m.forwardFrom != null)
+            Padding(
+              padding: m.photos != null ? const EdgeInsets.fromLTRB(9, 4, 9, 4) : const EdgeInsets.only(bottom: 2),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon24(Ic.forward, size: 14, color: out ? p.onAcc : p.acc, stroke: 2),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text('Переслано · ${m.forwardFrom}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: out ? p.onAcc : p.acc)),
+                ),
+              ]),
             ),
           if (m.reply != null)
             Padding(
