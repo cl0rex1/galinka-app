@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -199,8 +200,8 @@ class Segmented extends StatelessWidget {
   }
 }
 
-/// Уведомление слева внизу: сначала выскакивает кружок с таймером — кольцо убывает, в середине секунды
-/// до конца (у простых уведомлений — иконка), затем из него вправо раскрывается плашка с текстом и,
+/// Уведомление слева внизу: за секунду выскакивает кружок, его кольцо-таймер заряжается, в середине секунды
+/// до конца (у простых уведомлений — иконка), и из него вправо раскрывается плашка с текстом и,
 /// если нужно, кнопкой вроде «Вернуть». Уходит в обратном порядке: плашка сворачивается в кружок, кружок
 /// сжимается. На экране всегда одно — новое заменяет старое; касание прячет сразу.
 /// [bottom] — отступ над панелью экрана (полем ввода, меню).
@@ -217,8 +218,8 @@ void showToast(BuildContext context, String text, {required String icon, String?
       action: action,
       onAction: onAction,
       bottom: bottom,
-      // Короткое — 2 с; длинное — 3 с; с кнопкой — 5 с, чтобы успеть нажать.
-      hold: Duration(milliseconds: action != null ? 5000 : text.length > 28 ? 3000 : 2000),
+      // Отсчёт после секунды появления: с кнопкой — 5 с (всего 6), длинное — 2,5 с, короткое — 1,5 с.
+      hold: Duration(milliseconds: action != null ? 5000 : text.length > 28 ? 2500 : 1500),
       onGone: () {
         if (_toast?.$1 == entry) _toast = null;
         entry.remove();
@@ -251,36 +252,42 @@ class _Toast extends StatefulWidget {
 class _ToastState extends State<_Toast> with TickerProviderStateMixin {
   static const _size = 48.0;
 
-  // Кружок выскакивает, плашка раскрывается следом, таймер идёт с самого начала.
-  late final _pop = AnimationController(vsync: this, duration: const Duration(milliseconds: 360), reverseDuration: const Duration(milliseconds: 160));
-  late final _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 460), reverseDuration: const Duration(milliseconds: 220));
+  // Появление — ровно секунда: кружок, кольцо заряжается, плашка раскрывается, кнопка выскакивает.
+  // После него идёт отсчёт. Уход — сначала гаснет текст, плашка втягивается в кружок, кружок падает и тает.
+  late final _in = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
+  late final _out = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
   late final _clock = AnimationController(vsync: this, duration: widget.hold);
   bool _closing = false;
+
+  static const _spring = Cubic(.3, 1.3, .5, 1); // раскрытие плашки с лёгким перелётом
 
   @override
   void initState() {
     super.initState();
-    _pop.forward().whenComplete(() => _closing ? null : _open.forward());
-    _clock.forward().whenComplete(close);
+    _in.forward().whenComplete(() {
+      if (!_closing) _clock.forward().whenComplete(close);
+    });
   }
 
   Future<void> close() async {
     if (_closing || !mounted) return;
     _closing = true;
+    _in.stop();
     _clock.stop();
-    await _open.reverse();
-    if (!mounted) return;
-    await _pop.reverse();
+    await _out.forward();
     widget.onGone();
   }
 
   @override
   void dispose() {
-    _pop.dispose();
-    _open.dispose();
+    _in.dispose();
+    _out.dispose();
     _clock.dispose();
     super.dispose();
   }
+
+  /// Доля [c] на отрезке [a, b] с кривой.
+  static double _seg(double v, double a, double b, [Curve c = Curves.linear]) => c.transform(((v - a) / (b - a)).clamp(0.0, 1.0));
 
   @override
   Widget build(BuildContext context) {
@@ -296,79 +303,118 @@ class _ToastState extends State<_Toast> with TickerProviderStateMixin {
         child: Material(
           type: MaterialType.transparency,
           child: AnimatedBuilder(
-            animation: Listenable.merge([_pop, _open, _clock]),
+            animation: Listenable.merge([_in, _out, _clock]),
             builder: (_, _) {
-              final s = _pop.status == AnimationStatus.reverse ? _pop.value : Motion.pop.transform(_pop.value);
-              final o = _open.status == AnimationStatus.reverse ? Curves.easeIn.transform(_open.value) : Motion.screen.transform(_open.value);
-              final left = (1 - _clock.value) * secs;
+              final i = _in.value, o = _out.value;
+              // Кружок: выпрыгивает снизу с пружинкой; на уходе сжимается, опускается и тает.
+              final pop = _seg(i, 0, .4, Motion.pop), gone = _seg(o, .55, 1, Curves.easeInCubic);
+              final circleScale = (.3 + .7 * pop) * (1 - .55 * gone);
+              final circleY = 28 * (1 - pop) + 14 * gone;
+              final alpha = _seg(i, 0, .18) * (1 - gone);
+              // Кольцо сперва заряжается до полного, потом убывает отсчётом.
+              final charge = _seg(i, .08, .55, Curves.easeOutCubic);
+              final ring = charge * (1 - _clock.value);
+              final digit = _seg(i, .32, .55, Curves.easeOutBack);
+              // Плашка: раскрывается с перелётом, на уходе втягивается обратно.
+              final width = _seg(i, .3, .88, _spring) * (1 - _seg(o, .12, .6, Curves.easeInCubic));
+              final text = _seg(i, .45, .9, Curves.easeOut) * (1 - _seg(o, 0, .3));
+              final btn = _seg(i, .66, 1, Motion.pop) * (1 - _seg(o, 0, .25));
+              final left = math.max(1, ((1 - _clock.value) * secs).ceil()); // на уходе не показывает «0»
               return Opacity(
-                opacity: _pop.value.clamp(0.0, 1.0),
-                child: Transform.scale(
-                  scale: .4 + .6 * s,
-                  alignment: Alignment.centerLeft,
-                  child: GestureDetector(
-                    onTap: close,
-                    child: Semantics(
-                      liveRegion: true,
-                      label: widget.text,
-                      child: Container(
-                        height: _size,
-                        decoration: BoxDecoration(
-                          color: p.surface,
-                          borderRadius: BorderRadius.circular(_size / 2),
-                          border: Border.all(color: p.line),
-                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .35), blurRadius: 24, offset: const Offset(0, 8))],
-                        ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          SizedBox.square(
-                            dimension: _size - 2,
-                            child: CustomPaint(
-                              painter: _Ring(1 - _clock.value, track: p.line, color: timed ? p.acc : p.text2),
-                              child: Center(
-                                child: timed
-                                    ? AnimatedSwitcher(
-                                        duration: const Duration(milliseconds: 220),
-                                        transitionBuilder: (c, a) => FadeTransition(
-                                            opacity: a, child: ScaleTransition(scale: Tween(begin: .6, end: 1.0).animate(a), child: c)),
-                                        child: Text('${left.ceil()}',
-                                            key: ValueKey(left.ceil()),
-                                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text, fontFeatures: const [ui.FontFeature.tabularFigures()])),
-                                      )
-                                    : Icon24(widget.icon, size: 18, color: p.text),
+                opacity: alpha,
+                child: Transform.translate(
+                  offset: Offset(0, circleY),
+                  child: Transform.scale(
+                    scale: circleScale,
+                    alignment: Alignment.centerLeft,
+                    child: GestureDetector(
+                      onTap: close,
+                      child: Semantics(
+                        liveRegion: true,
+                        label: widget.text,
+                        child: Container(
+                          height: _size,
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(_size / 2),
+                            border: Border.all(color: p.line),
+                            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .35 * pop), blurRadius: 24, offset: const Offset(0, 8))],
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            SizedBox.square(
+                              dimension: _size - 2,
+                              child: CustomPaint(
+                                painter: _Ring(ring, track: p.line, color: timed ? p.acc : p.text2),
+                                child: Center(
+                                  child: Opacity(
+                                    opacity: digit.clamp(0.0, 1.0),
+                                    child: Transform.scale(
+                                      scale: .5 + .5 * digit,
+                                      child: timed
+                                          ? AnimatedSwitcher(
+                                              duration: const Duration(milliseconds: 260),
+                                              // Старая цифра уходит вверх, новая поднимается снизу.
+                                              transitionBuilder: (c, a) => FadeTransition(
+                                                opacity: a,
+                                                child: SlideTransition(
+                                                  position: Tween(
+                                                    begin: Offset(0, c.key == ValueKey(left) ? .5 : -.5),
+                                                    end: Offset.zero,
+                                                  ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+                                                  child: c,
+                                                ),
+                                              ),
+                                              child: Text('$left',
+                                                  key: ValueKey(left),
+                                                  style: TextStyle(
+                                                      fontSize: 15, fontWeight: FontWeight.w700, color: p.text, fontFeatures: const [ui.FontFeature.tabularFigures()])),
+                                            )
+                                          : Icon24(widget.icon, size: 18, color: p.text),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                          // Плашка выдвигается из кружка: ширина растёт от нуля, текст проявляется следом.
-                          Flexible(
-                            child: ClipRect(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                widthFactor: o,
-                                child: Opacity(
-                                  opacity: Curves.easeIn.transform(o),
+                            Flexible(
+                              child: ClipRect(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: width,
                                   child: Padding(
                                     padding: EdgeInsets.only(left: 4, right: timed ? 6 : 18),
                                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                                       Flexible(
-                                        child: Text(widget.text,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.text, height: 1.25)),
+                                        child: Opacity(
+                                          opacity: text.clamp(0.0, 1.0),
+                                          child: Transform.translate(
+                                            offset: Offset(-10 * (1 - text), 0),
+                                            child: Text(widget.text,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.text, height: 1.25)),
+                                          ),
+                                        ),
                                       ),
                                       if (timed) ...[
                                         const SizedBox(width: 10),
-                                        GestureDetector(
-                                          behavior: HitTestBehavior.opaque,
-                                          onTap: () {
-                                            widget.onAction?.call();
-                                            close();
-                                          },
-                                          child: Container(
-                                            height: 36,
-                                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(color: p.acc.withValues(alpha: .16), borderRadius: BorderRadius.circular(18)),
-                                            child: Text(widget.action!, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.acc)),
+                                        Opacity(
+                                          opacity: btn.clamp(0.0, 1.0),
+                                          child: Transform.scale(
+                                            scale: .6 + .4 * btn,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () {
+                                                widget.onAction?.call();
+                                                close();
+                                              },
+                                              child: Container(
+                                                height: 36,
+                                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                                alignment: Alignment.center,
+                                                decoration: BoxDecoration(color: p.acc.withValues(alpha: .16), borderRadius: BorderRadius.circular(18)),
+                                                child: Text(widget.action!, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.acc)),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -377,8 +423,8 @@ class _ToastState extends State<_Toast> with TickerProviderStateMixin {
                                 ),
                               ),
                             ),
-                          ),
-                        ]),
+                          ]),
+                        ),
                       ),
                     ),
                   ),
