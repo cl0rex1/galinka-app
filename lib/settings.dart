@@ -834,12 +834,7 @@ Future<void> _pickTime(BuildContext context, String key) async {
           ]),
         ),
       );
-  await showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: p.surface,
-    showDragHandle: true,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (sheet) => SafeArea(
+  await showGlassSheet<void>(context, handle: true, builder: (sheet) => SafeArea(
       child: SizedBox(
         height: 220,
         child: Stack(alignment: Alignment.center, children: [
@@ -1245,12 +1240,7 @@ class _Choice<T extends Object> extends StatelessWidget {
     final s = Prefs.i, now = s.get<T>(pref);
     return _Line(label, value: options[now] ?? '', onTap: () async {
       final p = context.pal;
-      final picked = await showModalBottomSheet<T>(
-        context: context,
-        backgroundColor: p.surface,
-        showDragHandle: true,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-        builder: (sheet) => SafeArea(
+      final picked = await showGlassSheet<T>(context, handle: true, builder: (sheet) => SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -1331,11 +1321,7 @@ class _ServerNote extends StatelessWidget {
 /// Подтверждение опасного действия в шторке: заголовок, что случится, красная кнопка и «Отмена».
 Future<void> _confirm(BuildContext context, {required String title, required String text, required String action, required VoidCallback onYes}) async {
   final p = context.pal;
-  final yes = await showModalBottomSheet<bool>(
-    context: context,
-    backgroundColor: p.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (sheet) => SafeArea(
+  final yes = await showGlassSheet<bool>(context, builder: (sheet) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [

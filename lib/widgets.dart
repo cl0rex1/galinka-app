@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -462,3 +463,135 @@ class _Ring extends CustomPainter {
   @override
   bool shouldRepaint(_Ring old) => old.left != left || old.color != color || old.track != track;
 }
+
+/// Стекло в духе iOS 26: то, что под панелью, размыто и чуть насыщеннее, сверху светлая кромка и блик.
+/// Панель лежит поверх ленты, и лента уходит под неё при прокрутке.
+class Glass extends StatelessWidget {
+  const Glass({super.key, required this.child, this.radius = BorderRadius.zero, this.rim = true, this.thick = false});
+
+  final Widget child;
+  final BorderRadius radius;
+
+  /// Плотное стекло для шторок: в них много текста, фон должен только угадываться.
+  final bool thick;
+
+  /// Кромка по краю; у шапки и нижней панели на всю ширину её заменяет тонкая линия.
+  final bool rim;
+
+  // Насыщенность ×1.5: цвета под стеклом не выцветают в серое.
+  static const _saturate = ui.ColorFilter.matrix([
+    1.393, -0.357, -0.036, 0, 0, //
+    -0.107, 1.143, -0.036, 0, 0,
+    -0.107, -0.357, 1.464, 0, 0,
+    0, 0, 0, 1, 0,
+  ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, dark = p.brightness == Brightness.dark;
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.compose(outer: _saturate, inner: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24)),
+        child: CustomPaint(
+          foregroundPainter: rim ? _Rim(radius, dark) : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color.lerp(p.surface, Colors.white, dark ? .04 : 0)!.withValues(alpha: thick ? (dark ? .80 : .76) : (dark ? .48 : .42)),
+                  p.surface.withValues(alpha: thick ? (dark ? .88 : .84) : (dark ? .58 : .52)),
+                ],
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Rim extends CustomPainter {
+  _Rim(this.radius, this.dark);
+
+  final BorderRadius radius;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size, w = dark ? .22 : .9;
+    canvas.drawRRect(
+      radius.toRRect(rect).deflate(.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Colors.white.withValues(alpha: w), Colors.white.withValues(alpha: w * .15), Colors.white.withValues(alpha: w * .45)],
+          stops: const [0, .55, 1],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Rim old) => old.radius != radius || old.dark != dark;
+}
+
+/// Сообщает высоту ребёнка после раскладки — по ней лента оставляет место под стеклянными панелями.
+class Measured extends SingleChildRenderObjectWidget {
+  const Measured({super.key, required this.onHeight, super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => RenderMeasured(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderMeasured renderObject) => renderObject.onHeight = onHeight;
+}
+
+class RenderMeasured extends RenderProxyBox {
+  RenderMeasured(this.onHeight);
+
+  ValueChanged<double> onHeight;
+  double? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final h = size.height;
+    if (h == _last) return;
+    _last = h;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(h));
+  }
+}
+
+/// Шторка из стекла: экран под ней размыт. Ручку рисует сама, внутри стекла.
+Future<T?> showGlassSheet<T>(BuildContext context, {required WidgetBuilder builder, bool handle = false, bool scroll = false, bool safe = false}) =>
+    showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: scroll,
+      useSafeArea: safe,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      builder: (sheet) {
+        final p = sheet.pal, child = builder(sheet);
+        return Glass(
+          thick: true,
+          radius: const BorderRadius.vertical(top: Radius.circular(24)),
+          child: !handle
+              ? child
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Container(width: 36, height: 5, decoration: BoxDecoration(color: p.text2.withValues(alpha: .4), borderRadius: BorderRadius.circular(3))),
+                  ),
+                  Flexible(child: child),
+                ]),
+        );
+      },
+    );

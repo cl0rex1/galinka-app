@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -725,24 +724,17 @@ class _TabBar extends StatelessWidget {
         ),
       ),
     );
-    // Стекло: список виден сквозь панель размытым.
+    // Стекло: список виден сквозь панель размытым и насыщенным.
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(32),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .22), blurRadius: 28, offset: const Offset(0, 10))],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+      child: Glass(
+        radius: BorderRadius.circular(32),
           child: Container(
             height: 64,
             padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              color: p.surface.withValues(alpha: .62),
-              borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: p.text.withValues(alpha: .08)),
-            ),
             child: Stack(
               children: [
                 // Подложка выбранного раздела переезжает под нужную вкладку.
@@ -768,7 +760,6 @@ class _TabBar extends StatelessWidget {
               ],
             ),
           ),
-        ),
       ),
     );
   }

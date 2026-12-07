@@ -410,7 +410,7 @@ class MicButton extends StatelessWidget {
                   switchOutCurve: Curves.easeIn,
                   transitionBuilder: (c, a) => RotationTransition(
                     turns: Tween(begin: -.2, end: 0.0).animate(a),
-                    child: ScaleTransition(scale: a, child: FadeTransition(opacity: a.drive(CurveTween(curve: const Interval(0, .5))), child: c)),
+                    child: ScaleTransition(scale: a, child: FadeTransition(opacity: a.drive(Animatable.fromCallback((v) => (v * 2).clamp(0.0, 1.0))), child: c)),
                   ),
                   child: Icon24(icon, key: ValueKey(icon), color: red > .5 ? Colors.white : p.onAcc, stroke: arrow ? 2.2 : 1.8),
                 ),

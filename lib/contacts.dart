@@ -178,14 +178,7 @@ class ContactsView extends StatelessWidget {
 
 /// Шторка «Новый чат»: контакт открывает переписку, «Новая группа» — выбор участников и название.
 Future<void> showNewChat(BuildContext context, {required ValueChanged<ChatPreview> onOpen, bool group = false}) {
-  final p = context.pal;
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: p.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => FractionallySizedBox(heightFactor: .92, child: _NewChat(onOpen: onOpen, group: group)),
+  return showGlassSheet<void>(context, scroll: true, safe: true, builder: (_) => FractionallySizedBox(heightFactor: .92, child: _NewChat(onOpen: onOpen, group: group)),
   );
 }
 

@@ -119,6 +119,8 @@ class ConversationScreen extends StatefulWidget {
 }
 
 class _ConversationScreenState extends State<ConversationScreen> {
+  // Высота стеклянной шапки и нижней панели: столько ленте оставить сверху и снизу.
+  double _topH = 0, _bottomH = 0;
   late final _msgs = [...demoMessages(widget.chat), ...?forwarded[widget.chat.name]];
   final _list = GlobalKey<AnimatedListState>();
   final _input = TextEditingController();
@@ -195,13 +197,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   /// Переслать: выбрать чат в шторке. В этот же чат копии встают в ленту, в другой — появятся, когда его откроют.
   Future<void> _forward(List<Msg> ms) async {
     final p = context.pal;
-    final to = await showModalBottomSheet<ChatPreview>(
-      context: context,
-      backgroundColor: p.surface,
-      showDragHandle: true,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (sheet) => SafeArea(
+    final to = await showGlassSheet<ChatPreview>(context, handle: true, scroll: true, builder: (sheet) => SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .6),
           child: Column(
@@ -460,12 +456,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
   }
 
-  Future<String?> _pickReaction() => showModalBottomSheet<String>(
-        context: context,
-        backgroundColor: context.pal.surface,
-        showDragHandle: true,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-        builder: (sheet) => SafeArea(
+  Future<String?> _pickReaction() => showGlassSheet<String>(context, handle: true, builder: (sheet) => SafeArea(
           child: EmojiPanel(recent: _recent, onPick: (e) => Navigator.of(sheet).pop(e)),
         ),
       );
@@ -579,9 +570,130 @@ class _ConversationScreenState extends State<ConversationScreen> {
       canPop: !_picking,
       onPopInvokedWithResult: (didPop, _) => didPop ? null : setState(_picked.clear),
       child: Scaffold(
-      body: SafeArea(
-        child: Column(
+      body: Stack(
           children: [
+            // Лента: новые сообщения снизу
+            Positioned.fill(
+              child: Stack(
+                children: [
+                  const Positioned.fill(child: ChatBackdrop()),
+                  if (_msgs.isEmpty)
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Avatar(c.initials, size: 72),
+                          const SizedBox(height: 14),
+                          Text('Здесь пока тихо', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
+                          const SizedBox(height: 4),
+                          Text('Напишите первое сообщение', style: TextStyle(fontSize: 14, color: p.text2)),
+                        ],
+                      ),
+                    ),
+                  AnimatedList(
+                key: _list,
+                reverse: true,
+                padding: EdgeInsets.fromLTRB(12, _topH + 8, 12, _bottomH + 12),
+                initialItemCount: _msgs.length,
+                itemBuilder: (context, i, animation) {
+                  final m = _at(i)!, newer = _at(i - 1), older = _at(i + 1);
+                  final runEnd = newer == null || newer.author != m.author, runStart = older == null || older.author != m.author;
+                  final core = Builder(
+                      builder: (bubbleContext) {
+                        final b = _Bubble(
+                          m,
+                          group: c.group,
+                          runStart: runStart,
+                          runEnd: runEnd,
+                          quoteFrom: m.reply == null ? null : _who(m.reply!),
+                          reaction: _reactions[m],
+                          onQuote: m.reply == null ? null : () => _jumpTo(m.reply!),
+                        );
+                        // В выборе касание по строке отмечает сообщение, а сам пузырь не нажимается.
+                        return GestureDetector(
+                          onLongPress: _picking ? null : () => _menu(bubbleContext, m, b),
+                          onSecondaryTap: _picking ? null : () => _menu(bubbleContext, m, b),
+                          child: AbsorbPointer(absorbing: _picking, child: Opacity(opacity: _menuFor == m ? 0 : 1, child: b)),
+                        );
+                      },
+                  );
+                  final bubble = _picking ? core : _SwipeReply(onReply: () => _replyTo(m), child: core);
+                  final on = _picked.contains(m);
+                  final item = Column(
+                    children: [
+                      if (older == null) const _DatePill('Сегодня'),
+                      Padding(
+                        key: _rows.putIfAbsent(m, GlobalKey.new),
+                        padding: EdgeInsets.only(top: runStart && older != null ? 12 : 3),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _picking ? () => _toggle(m) : null,
+                          child: AnimatedContainer(
+                            duration: Duration(milliseconds: _flash == m ? 160 : on ? 120 : 700),
+                            decoration: BoxDecoration(
+                              color: p.acc.withValues(alpha: _flash == m ? .22 : on ? .12 : 0),
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                            child: Row(children: [
+                              // Кружок выбора выезжает слева и сдвигает ленту.
+                              AnimatedContainer(
+                                duration: Motion.ms(240),
+                                curve: Motion.screen,
+                                width: _picking ? 34 : 0,
+                                child: UnconstrainedBox(
+                                  alignment: Alignment.centerLeft,
+                                  clipBehavior: Clip.hardEdge,
+                                  child: SizedBox(width: 34, child: Center(child: _Check(on))),
+                                ),
+                              ),
+                              Expanded(child: bubble),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                  // Новое сообщение вылетает из-под поля ввода: лента раздвигается, пузырь взлетает
+                  // на своё место с лёгким перелётом и дорастает из угла, где у него хвостик.
+                  final a = CurvedAnimation(parent: animation, curve: Motion.screen);
+                  final fly = CurvedAnimation(parent: animation, curve: Motion.pop);
+                  final mine = m.author == null;
+                  return SizeTransition(
+                    sizeFactor: a,
+                    alignment: Alignment.topCenter,
+                    child: FadeTransition(
+                      opacity: CurvedAnimation(parent: animation, curve: const Interval(0, .35)),
+                      child: AnimatedBuilder(
+                        animation: fly,
+                        builder: (_, child) => Transform.translate(
+                          offset: Offset(mine ? 24 * (1 - fly.value) : 0, 64 * (1 - fly.value)),
+                          child: Transform.scale(
+                            scale: .8 + .2 * fly.value,
+                            alignment: mine ? Alignment.bottomRight : Alignment.bottomLeft,
+                            child: child,
+                          ),
+                        ),
+                        child: item,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+              ),
+            ),
+            // Шапка и поле ввода — стекло поверх ленты; лента оставляет под ними место по их высоте.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Measured(
+                onHeight: (h) => h == _topH || !mounted ? null : setState(() => _topH = h),
+                child: Glass(
+                  rim: false,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
             // Шапка
             Container(
               height: 60,
@@ -691,123 +803,27 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 ),
               ),
             ),
-            // Лента: новые сообщения снизу
-            Expanded(
-              child: Stack(
-                children: [
-                  const Positioned.fill(child: ChatBackdrop()),
-                  if (_msgs.isEmpty)
-                    Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Avatar(c.initials, size: 72),
-                          const SizedBox(height: 14),
-                          Text('Здесь пока тихо', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
-                          const SizedBox(height: 4),
-                          Text('Напишите первое сообщение', style: TextStyle(fontSize: 14, color: p.text2)),
-                        ],
-                      ),
-                    ),
-                  AnimatedList(
-                key: _list,
-                reverse: true,
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                initialItemCount: _msgs.length,
-                itemBuilder: (context, i, animation) {
-                  final m = _at(i)!, newer = _at(i - 1), older = _at(i + 1);
-                  final runEnd = newer == null || newer.author != m.author, runStart = older == null || older.author != m.author;
-                  final core = Builder(
-                      builder: (bubbleContext) {
-                        final b = _Bubble(
-                          m,
-                          group: c.group,
-                          runStart: runStart,
-                          runEnd: runEnd,
-                          quoteFrom: m.reply == null ? null : _who(m.reply!),
-                          reaction: _reactions[m],
-                          onQuote: m.reply == null ? null : () => _jumpTo(m.reply!),
-                        );
-                        // В выборе касание по строке отмечает сообщение, а сам пузырь не нажимается.
-                        return GestureDetector(
-                          onLongPress: _picking ? null : () => _menu(bubbleContext, m, b),
-                          onSecondaryTap: _picking ? null : () => _menu(bubbleContext, m, b),
-                          child: AbsorbPointer(absorbing: _picking, child: Opacity(opacity: _menuFor == m ? 0 : 1, child: b)),
-                        );
-                      },
-                  );
-                  final bubble = _picking ? core : _SwipeReply(onReply: () => _replyTo(m), child: core);
-                  final on = _picked.contains(m);
-                  final item = Column(
-                    children: [
-                      if (older == null) const _DatePill('Сегодня'),
-                      Padding(
-                        key: _rows.putIfAbsent(m, GlobalKey.new),
-                        padding: EdgeInsets.only(top: runStart && older != null ? 12 : 3),
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _picking ? () => _toggle(m) : null,
-                          child: AnimatedContainer(
-                            duration: Duration(milliseconds: _flash == m ? 160 : on ? 120 : 700),
-                            decoration: BoxDecoration(
-                              color: p.acc.withValues(alpha: _flash == m ? .22 : on ? .12 : 0),
-                              borderRadius: BorderRadius.circular(22),
-                            ),
-                            child: Row(children: [
-                              // Кружок выбора выезжает слева и сдвигает ленту.
-                              AnimatedContainer(
-                                duration: Motion.ms(240),
-                                curve: Motion.screen,
-                                width: _picking ? 34 : 0,
-                                child: UnconstrainedBox(
-                                  alignment: Alignment.centerLeft,
-                                  clipBehavior: Clip.hardEdge,
-                                  child: SizedBox(width: 34, child: Center(child: _Check(on))),
-                                ),
-                              ),
-                              Expanded(child: bubble),
-                            ]),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                  // Новое сообщение вылетает из-под поля ввода: лента раздвигается, пузырь взлетает
-                  // на своё место с лёгким перелётом и дорастает из угла, где у него хвостик.
-                  final a = CurvedAnimation(parent: animation, curve: Motion.screen);
-                  final fly = CurvedAnimation(parent: animation, curve: Motion.pop);
-                  final mine = m.author == null;
-                  return SizeTransition(
-                    sizeFactor: a,
-                    alignment: Alignment.topCenter,
-                    child: FadeTransition(
-                      opacity: CurvedAnimation(parent: animation, curve: const Interval(0, .35)),
-                      child: AnimatedBuilder(
-                        animation: fly,
-                        builder: (_, child) => Transform.translate(
-                          offset: Offset(mine ? 24 * (1 - fly.value) : 0, 64 * (1 - fly.value)),
-                          child: Transform.scale(
-                            scale: .8 + .2 * fly.value,
-                            alignment: mine ? Alignment.bottomRight : Alignment.bottomLeft,
-                            child: child,
-                          ),
-                        ),
-                        child: item,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
+                    ]),
+                  ),
+                ),
               ),
             ),
-            // Поле ввода; в выборе — действия над выбранным
-            if (_picking) _PickBar(
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Measured(
+                onHeight: (h) => h == _bottomH || !mounted ? null : setState(() => _bottomH = h),
+                child: Glass(
+                  rim: false,
+                  child: SafeArea(
+                    top: false,
+                    child: _picking ? _PickBar(
               canCopy: _picked.any((m) => m.text.isNotEmpty),
               onDelete: _deletePicked,
               onCopy: _copyPicked,
               onForward: () => _forward(_pickedInOrder),
-            ) else Container(
+            ) : Container(
               padding: const EdgeInsets.fromLTRB(4, 8, 8, 10),
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: p.line, width: .5)),
@@ -957,8 +973,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 ],
               ),
             ),
+                  ),
+                ),
+              ),
+            ),
           ],
-        ),
       ),
     ),
     );

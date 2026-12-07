@@ -12,12 +12,7 @@ import 'widgets.dart';
 /// Доступа к микрофону нет: шторка показывает, какой тумблер включить, и ведёт прямо в настройки Galinka.
 Future<void> showMicAccess(BuildContext context) {
   final p = context.pal;
-  return showModalBottomSheet(
-    context: context,
-    backgroundColor: p.surface,
-    showDragHandle: true,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (sheet) => SafeArea(
+  return showGlassSheet(context, handle: true, builder: (sheet) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [

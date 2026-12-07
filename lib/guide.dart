@@ -344,11 +344,7 @@ Future<void> _pickCustom(BuildContext context) async {
   final a = context.appearance, p = context.pal;
   var hue = a.accent.id == 'custom' ? HSVColor.fromColor(a.accent.dark).hue : 330.0;
   Color colorOf(double h) => HSVColor.fromAHSV(1, h, .55, 1).toColor();
-  final picked = await showModalBottomSheet<Color>(
-    context: context,
-    backgroundColor: p.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (context) => StatefulBuilder(
+  final picked = await showGlassSheet<Color>(context, builder: (context) => StatefulBuilder(
       builder: (context, set) {
         final c = colorOf(hue);
         void at(Offset local, double width) => set(() => hue = (local.dx / width).clamp(0.0, 1.0) * 360);

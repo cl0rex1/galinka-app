@@ -130,14 +130,7 @@ class FileBody extends StatelessWidget {
 
 /// Шторка по скрепке: галерея с выбором нескольких снимков или недавние файлы.
 Future<Attachment?> showAttach(BuildContext context) {
-  final p = context.pal;
-  return showModalBottomSheet<Attachment>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: p.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => const FractionallySizedBox(heightFactor: .7, child: _Attach()),
+  return showGlassSheet<Attachment>(context, scroll: true, safe: true, builder: (_) => const FractionallySizedBox(heightFactor: .7, child: _Attach()),
   );
 }
 
