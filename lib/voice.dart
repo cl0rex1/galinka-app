@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -35,23 +36,39 @@ class VoiceRecorder {
   StreamSubscription<Amplitude>? _amp;
   double level = 0;
 
+  // Формат и папка не меняются — выясняем один раз, а не на каждом нажатии: каждый вопрос к системе
+  // это ещё один заход в iOS, пока палец уже держит кнопку.
+  static Future<(AudioEncoder, String, String)>? _setup;
+  static bool _allowed = false;
+
+  /// Заранее выяснить формат и папку, не спрашивая доступ: зовётся при открытии чата.
+  Future<void> warm() => (_setup ??= _resolve()).then((_) {}, onError: (_) => _setup = null);
+
+  Future<(AudioEncoder, String, String)> _resolve() async {
+    const formats = [(AudioEncoder.aacLc, 'm4a'), (AudioEncoder.opus, 'webm'), (AudioEncoder.wav, 'wav')];
+    var f = formats.last;
+    for (final x in formats) {
+      if (await _r.isEncoderSupported(x.$1)) {
+        f = x;
+        break;
+      }
+    }
+    return (f.$1, f.$2, kIsWeb ? '' : (await getTemporaryDirectory()).path);
+  }
+
   /// false — нет доступа к микрофону или записать не вышло.
   Future<bool> start() async {
     try {
-      if (!await _r.hasPermission()) return false;
-      const formats = [(AudioEncoder.aacLc, 'm4a'), (AudioEncoder.opus, 'webm'), (AudioEncoder.wav, 'wav')];
-      final (enc, ext) = await (() async {
-        for (final f in formats) {
-          if (await _r.isEncoderSupported(f.$1)) return f;
-        }
-        return formats.last;
-      })();
-      final path = kIsWeb ? '' : '${(await getTemporaryDirectory()).path}/voice-${DateTime.now().millisecondsSinceEpoch}.$ext';
+      if (!_allowed && !(_allowed = await _r.hasPermission())) return false;
+      final (enc, ext, dir) = await (_setup ??= _resolve());
+      final path = kIsWeb ? '' : '$dir/voice-${DateTime.now().millisecondsSinceEpoch}.$ext';
       await _r.start(RecordConfig(encoder: enc, numChannels: 1), path: path);
       level = 0;
       _amp = _r.onAmplitudeChanged(const Duration(milliseconds: 80)).listen((a) => level = levelOf(a.current));
       return true;
     } catch (_) {
+      _setup = null;
+      _allowed = false; // доступ могли отозвать в настройках — в следующий раз спросим заново
       return false;
     }
   }
@@ -662,34 +679,42 @@ class _BlobPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero), base = size.shortestSide / 2;
+    // Размытие дорогое, поэтому его мало: ореол — градиент без размытия, все лучи — один контур
+    // с одним размытием, искры — без размытия.
     final glow = Paint()..blendMode = BlendMode.plus;
 
     // Сияние: широкий мягкий ореол, громче голос — шире и ярче.
+    final halo = base * (1.25 + .55 * level), haloA = .11 + .2 * level;
     canvas.drawCircle(
       c,
-      base * (.85 + .4 * level),
+      halo,
       glow
-        ..color = color.withValues(alpha: .11 + .2 * level)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 + 18 * level),
+        ..shader = ui.Gradient.radial(c, halo, [color.withValues(alpha: haloA), color.withValues(alpha: haloA * .45), color.withValues(alpha: 0)], const [0, .45, 1]),
     );
+    glow.shader = null;
 
     // Лучи: медленно вращаются, длина каждого дышит по-своему.
-    glow.maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+    final rays = Path();
     for (var i = 0; i < 12; i++) {
       final a = i / 12 * 2 * math.pi + t * .25;
       final len = base * (.75 + (.25 + .75 * level) * (.5 + .5 * math.sin(t * 1.7 + i * 2.1)));
       final w = .05 + .03 * math.sin(t * 1.1 + i);
-      final ray = Path()
+      rays
         ..moveTo(c.dx + math.cos(a - w) * base * .4, c.dy + math.sin(a - w) * base * .4)
         ..lineTo(c.dx + math.cos(a) * len, c.dy + math.sin(a) * len)
         ..lineTo(c.dx + math.cos(a + w) * base * .4, c.dy + math.sin(a + w) * base * .4)
         ..close();
-      canvas.drawPath(ray, glow..color = color.withValues(alpha: .06 + .16 * level));
     }
+    canvas.drawPath(
+      rays,
+      glow
+        ..color = color.withValues(alpha: .06 + .16 * level)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+    glow.maskFilter = null;
 
     // Искры: у каждой свои направление, скорость, размер и яркость, и каждый вылет они новые.
     // Вылетают рывками, быстро и с торможением, мерцают; с голосом их больше и летят дальше.
-    glow.maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
     for (var i = 0; i < 22; i++) {
       final rate = .3 + _rnd(i, 0) * .5;
       final run = t * rate + _rnd(i, 1);

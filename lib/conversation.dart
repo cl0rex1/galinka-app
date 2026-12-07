@@ -417,6 +417,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     super.initState();
     _input.addListener(() => setState(() {}));
     _life = AppLifecycleListener(onHide: () => _rec ? _recStop(send: _locked) : _micOff());
+    _recorder.warm(); // чтобы запись по зажатию начиналась сразу
     // Ждём, пока экран доедет: подсветка видна уже на месте.
     final f = widget.focus;
     if (f != null) Future.delayed(const Duration(milliseconds: 360), () => mounted ? _jumpTo(f) : null);
