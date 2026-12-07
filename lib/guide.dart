@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'home.dart';
-import 'prefs.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -148,7 +147,7 @@ class AppearancePicker extends StatelessWidget {
           onChanged: (i, tap) => a.setTheme(ThemeChoice.values[i], from: tap, platform: platform),
         ),
         const SizedBox(height: 18),
-        const _Swatches(),
+        const AccentSwatches(),
         const SizedBox(height: 14),
         Text(
           a.accent.name,
@@ -166,8 +165,6 @@ class _Preview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    // Углы и текст как в переписке: превью в «Оформлении» сразу показывает выбор.
-    final r = Prefs.i.bubbleRadius * .8, small = r < 5 ? r : 5.0;
     Widget bubble(String text, {bool out = false, bool joined = false}) => Align(
       alignment: out ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -176,13 +173,13 @@ class _Preview extends StatelessWidget {
         decoration: BoxDecoration(
           color: out ? p.acc : p.bubbleIn,
           borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(r),
-            topRight: Radius.circular(out && joined ? small : r),
-            bottomLeft: Radius.circular(out ? r : small),
-            bottomRight: Radius.circular(out ? small : r),
+            topLeft: const Radius.circular(16),
+            topRight: Radius.circular(out && joined ? 5 : 16),
+            bottomLeft: Radius.circular(out ? 16 : 5),
+            bottomRight: Radius.circular(out ? 5 : 16),
           ),
         ),
-        child: Text(text, style: TextStyle(fontSize: Prefs.i.textSize - 1, color: out ? p.onAcc : p.text)),
+        child: Text(text, style: TextStyle(fontSize: 14, color: out ? p.onAcc : p.text)),
       ),
     );
     return Container(
@@ -254,8 +251,9 @@ class _Preview extends StatelessWidget {
   }
 }
 
-class _Swatches extends StatelessWidget {
-  const _Swatches();
+/// Круги цветов акцента и «Свой цвет»: в гайде и в «Оформлении».
+class AccentSwatches extends StatelessWidget {
+  const AccentSwatches({super.key});
 
   @override
   Widget build(BuildContext context) {

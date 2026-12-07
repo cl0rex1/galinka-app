@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -137,29 +138,375 @@ class _ProfileCard extends StatelessWidget {
 
 // ——— Разделы, которые работают сразу ———
 
+/// «Оформление»: сверху закреплено живое превью переписки, под ним — выбор. Любое изменение
+/// плавно перетекает в превью: тема раскрывается кругом от пальца, текст растёт, углы скругляются.
 class _AppearancePage extends StatelessWidget {
   const _AppearancePage();
 
   @override
   Widget build(BuildContext context) {
-    final s = Prefs.i, system = WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
-    return ListenableBuilder(
-      listenable: s,
-      builder: (context, _) => _Page(title: 'Оформление', children: [
-        const Padding(padding: EdgeInsets.fromLTRB(20, 4, 20, 0), child: AppearancePicker(center: false)),
-        const _Caption('Сообщения'),
+    final p = context.pal, a = context.appearance;
+    final system = WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+    return _Page(
+      title: 'Оформление',
+      top: const _LivePreview(),
+      children: [
+        const _Caption('Тема'),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 10, 16, 0), child: _ThemeCards()),
+        const _Caption('Цвет'),
         _Card([
-          _Label('Размер текста', child: _Segments(const ['Мелкий', 'Обычный', 'Крупный', 'Огромный'], 'text_size')),
-          _Label('Углы пузырей', child: _Segments(const ['Острые', 'Обычные', 'Круглые'], 'bubble_round')),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const AccentSwatches(),
+              const SizedBox(height: 8),
+              Text(a.accent.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.text2)),
+            ]),
+          ),
         ]),
+        const _Caption('Размер текста'),
+        const _Card([_TextSizeSlider()]),
+        const _Caption('Углы сообщений'),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 10, 16, 0), child: _CornerTiles()),
         const _Caption('Движение'),
         _Card([
           _Toggle('Меньше анимации', 'reduce_motion',
               sub: system ? 'Уже включено в системе: «Уменьшение движения»' : 'Экраны и уведомления появляются без полёта, корзина и замок не анимируются'),
         ]),
-      ]),
+      ],
     );
   }
+}
+
+const _morph = Duration(milliseconds: 360);
+
+/// Кусочек переписки ровно как в чате: тема, цвет, размер текста и углы пузырей.
+class _LivePreview extends StatelessWidget {
+  const _LivePreview();
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Prefs.i,
+        builder: (context, _) {
+          final p = context.pal, r = Prefs.i.bubbleRadius, size = Prefs.i.textSize, tail = math.min(5.0, r);
+          Widget bubble(String text, String time, {bool out = false}) {
+            final fg = out ? p.onAcc : p.text, meta = out ? p.onAcc.withValues(alpha: .62) : p.text2;
+            return Align(
+              alignment: out ? Alignment.centerRight : Alignment.centerLeft,
+              child: AnimatedContainer(
+                duration: _morph,
+                curve: Motion.screen,
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.fromLTRB(12, 7, 10, 6),
+                constraints: const BoxConstraints(maxWidth: 250),
+                decoration: BoxDecoration(
+                  color: out ? p.acc : p.bubbleIn,
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(r),
+                    topRight: Radius.circular(r),
+                    bottomLeft: Radius.circular(out ? r : tail),
+                    bottomRight: Radius.circular(out ? tail : r),
+                  ),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Flexible(
+                    child: AnimatedDefaultTextStyle(
+                      duration: _morph,
+                      curve: Motion.screen,
+                      style: TextStyle(fontFamily: 'Golos Text', fontSize: size, height: 1.3, color: fg),
+                      child: Text(text),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(time, style: TextStyle(fontSize: 11, color: meta)),
+                ]),
+              ),
+            );
+          }
+
+          return Container(
+            margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(24), border: Border.all(color: p.line2)),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                child: Row(children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: p.bubbleIn, shape: BoxShape.circle),
+                    child: Text('Д', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text)),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Денис', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.2, color: p.text)),
+                    Text('в сети', style: TextStyle(fontSize: 12, color: p.acc)),
+                  ]),
+                ]),
+              ),
+              Divider(height: 1, thickness: .5, color: p.line),
+              AnimatedSize(
+                duration: _morph,
+                curve: Motion.screen,
+                alignment: Alignment.topCenter,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                  child: Column(children: [
+                    bubble('Кто в субботу на дачу?', '18:02'),
+                    bubble('Я за! Возьму гитару', '18:03', out: true),
+                    bubble('Тогда в 10 у станции', '18:04'),
+                  ]),
+                ),
+              ),
+            ]),
+          );
+        },
+      );
+}
+
+/// Три карточки-миниатюры темы. Нажатие раскрывает новую тему кругом от пальца.
+class _ThemeCards extends StatelessWidget {
+  const _ThemeCards();
+
+  @override
+  Widget build(BuildContext context) {
+    final a = context.appearance, platform = MediaQuery.platformBrightnessOf(context);
+    Widget card(ThemeChoice t, String label) => Expanded(
+          child: _ThemeCard(
+            choice: t,
+            label: label,
+            selected: a.theme == t,
+            onTap: (at) {
+              Haptic.selectionClick();
+              a.setTheme(t, from: at, platform: platform);
+            },
+          ),
+        );
+    return Row(children: [
+      card(ThemeChoice.dark, 'Тёмная'),
+      const SizedBox(width: 10),
+      card(ThemeChoice.light, 'Светлая'),
+      const SizedBox(width: 10),
+      card(ThemeChoice.system, 'Как в системе'),
+    ]);
+  }
+}
+
+class _ThemeCard extends StatelessWidget {
+  const _ThemeCard({required this.choice, required this.label, required this.selected, required this.onTap});
+
+  final ThemeChoice choice;
+  final String label;
+  final bool selected;
+  final ValueChanged<Offset> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, accent = context.appearance.accent;
+    // Маленькая переписка в цветах темы [b]: два пузыря собеседника и свой.
+    Widget mini(Brightness b) {
+      final q = Palette.of(b, accent.forBrightness(b));
+      Widget bar(double w, Color c, Alignment at) => Align(
+            alignment: at,
+            child: Container(width: w, height: 9, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(5))),
+          );
+      return Container(
+        color: q.bg,
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          bar(36, q.bubbleIn, Alignment.centerLeft),
+          const SizedBox(height: 5),
+          bar(44, q.acc, Alignment.centerRight),
+          const SizedBox(height: 5),
+          bar(26, q.bubbleIn, Alignment.centerLeft),
+        ]),
+      );
+    }
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Тема: $label',
+      excludeSemantics: true,
+      child: Press(
+        scale: .95,
+        child: GestureDetector(
+          onTapUp: (d) => onTap(d.globalPosition),
+          child: Column(children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              curve: Motion.screen,
+              height: 92,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: selected ? p.acc : p.line2, width: selected ? 2 : 1),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: choice == ThemeChoice.system
+                    ? Stack(fit: StackFit.expand, children: [mini(Brightness.dark), ClipPath(clipper: const _Diagonal(), child: mini(Brightness.light))])
+                    : mini(choice == ThemeChoice.dark ? Brightness.dark : Brightness.light),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                child: selected ? Padding(padding: const EdgeInsets.only(right: 4), child: Icon24(Ic.check, size: 15, color: p.acc, stroke: 2.4)) : const SizedBox(),
+              ),
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w600 : FontWeight.w400, color: selected ? p.text : p.text2)),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Правый нижний треугольник: «Как в системе» — наполовину тёмная, наполовину светлая.
+class _Diagonal extends CustomClipper<Path> {
+  const _Diagonal();
+
+  @override
+  Path getClip(Size s) => Path()
+    ..moveTo(s.width, 0)
+    ..lineTo(s.width, s.height)
+    ..lineTo(0, s.height)
+    ..close();
+
+  @override
+  bool shouldReclip(_Diagonal old) => false;
+}
+
+/// Размер текста ползунком с четырьмя шагами: маленькая «А» слева, большая справа, название шага над ним.
+class _TextSizeSlider extends StatelessWidget {
+  const _TextSizeSlider();
+
+  static const _names = ['Мелкий', 'Обычный', 'Крупный', 'Огромный'];
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Prefs.i,
+        builder: (context, _) {
+          final p = context.pal, i = Prefs.i.get<int>('text_size');
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+            child: Column(children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, .3), end: Offset.zero).animate(a), child: c)),
+                child: Text(_names[i], key: ValueKey(i), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
+              ),
+              Row(children: [
+                Text('А', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2)),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 4,
+                      activeTrackColor: p.acc,
+                      inactiveTrackColor: p.line2,
+                      thumbColor: p.acc,
+                      overlayColor: p.acc.withValues(alpha: .12),
+                      activeTickMarkColor: p.onAcc.withValues(alpha: .7),
+                      inactiveTickMarkColor: p.text2,
+                      tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 2.5),
+                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 11, elevation: 2),
+                      showValueIndicator: ShowValueIndicator.never,
+                    ),
+                    child: Slider(
+                      value: i.toDouble(),
+                      max: 3,
+                      divisions: 3,
+                      semanticFormatterCallback: (v) => _names[v.round()],
+                      onChanged: (v) {
+                        if (v.round() == i) return;
+                        Haptic.selectionClick();
+                        Prefs.i.set('text_size', v.round());
+                      },
+                    ),
+                  ),
+                ),
+                Text('А', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: p.text2)),
+              ]),
+            ]),
+          );
+        },
+      );
+}
+
+/// Углы сообщений плитками: на каждой нарисован пузырь с такими углами.
+class _CornerTiles extends StatelessWidget {
+  const _CornerTiles();
+
+  static const _names = ['Острые', 'Мягкие', 'Круглые'];
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Prefs.i,
+        builder: (context, _) {
+          final p = context.pal, now = Prefs.i.get<int>('bubble_round');
+          Widget tile(int i) {
+            final on = i == now, r = Prefs.bubbleRadii[i] * .62;
+            return Expanded(
+              child: Semantics(
+                button: true,
+                selected: on,
+                label: 'Углы: ${_names[i]}',
+                excludeSemantics: true,
+                child: Press(
+                  scale: .95,
+                  child: GestureDetector(
+                    onTap: () {
+                      if (on) return;
+                      Haptic.selectionClick();
+                      Prefs.i.set('bubble_round', i);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Motion.screen,
+                      height: 84,
+                      decoration: BoxDecoration(
+                        color: on ? p.acc.withValues(alpha: .1) : p.bubbleIn,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: on ? p.acc : Colors.transparent, width: 2),
+                      ),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 260),
+                          width: 52,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: on ? p.acc : p.text2.withValues(alpha: .45),
+                            borderRadius: BorderRadius.only(
+                              topLeft: Radius.circular(r),
+                              topRight: Radius.circular(r),
+                              bottomLeft: Radius.circular(r),
+                              bottomRight: Radius.circular(math.min(3.0, r)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(_names[i], style: TextStyle(fontSize: 13, fontWeight: on ? FontWeight.w600 : FontWeight.w400, color: on ? p.text : p.text2)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return Row(children: [tile(0), const SizedBox(width: 10), tile(1), const SizedBox(width: 10), tile(2)]);
+        },
+      );
 }
 
 class _ChatsPage extends StatelessWidget {
@@ -595,10 +942,13 @@ class _AccountPageState extends State<_AccountPage> {
 
 /// Экран раздела: «Назад», заголовок, список карточек.
 class _Page extends StatelessWidget {
-  const _Page({required this.title, required this.children});
+  const _Page({required this.title, required this.children, this.top});
 
   final String title;
   final List<Widget> children;
+
+  /// Закреплено под заголовком и не прокручивается: превью в «Оформлении».
+  final Widget? top;
 
   @override
   Widget build(BuildContext context) {
@@ -614,6 +964,7 @@ class _Page extends StatelessWidget {
               Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text))),
             ]),
           ),
+          ?top,
           Expanded(
             child: ListView(
               padding: EdgeInsets.only(top: 4, bottom: 32 + MediaQuery.paddingOf(context).bottom),
@@ -812,36 +1163,6 @@ class _Choice<T extends Object> extends StatelessWidget {
       if (picked != null && picked != now) s.set(pref, picked);
     });
   }
-}
-
-/// Подпись над полосой выбора внутри карточки: «Размер текста» и под ним варианты.
-class _Label extends StatelessWidget {
-  const _Label(this.label, {required this.child});
-
-  final String label;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(label, style: TextStyle(fontSize: 16, color: context.pal.text)),
-          const SizedBox(height: 10),
-          child,
-        ]),
-      );
-}
-
-/// Варианты-сегменты для числовой настройки [pref] (индекс варианта).
-class _Segments extends StatelessWidget {
-  const _Segments(this.labels, this.pref);
-
-  final List<String> labels;
-  final String pref;
-
-  @override
-  Widget build(BuildContext context) =>
-      Segmented(labels: labels, index: Prefs.i.get<int>(pref), onChanged: (i, _) => Prefs.i.set(pref, i));
 }
 
 class _Caption extends StatelessWidget {

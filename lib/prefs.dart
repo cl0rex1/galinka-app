@@ -17,7 +17,7 @@ class Prefs extends ChangeNotifier {
     // Оформление
     'reduce_motion': false,
     'text_size': 1, // индекс в [textSizes]
-    'bubble_round': 1, // индекс в [bubbleRadii]
+    'bubble_round': 2, // индекс в [bubbleRadii]; «Круглые» — привычный вид переписки
     // Чаты
     'enter_sends': true,
     'haptics': true,
@@ -49,7 +49,8 @@ class Prefs extends ChangeNotifier {
   };
 
   static const textSizes = [13.5, 15.0, 17.0, 19.0];
-  static const bubbleRadii = [10.0, 20.0, 26.0];
+  // Однострочный пузырь ~36 px: радиус 18 и больше уже даёт «таблетку», поэтому шаги внизу шкалы.
+  static const bubbleRadii = [4.0, 11.0, 20.0];
 
   final _v = <String, Object>{};
   final _store = SharedPreferencesAsync();

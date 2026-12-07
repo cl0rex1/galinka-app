@@ -42,12 +42,21 @@ void main() {
     // Тумблер.
     await open('Оформление');
     expect(Prefs.i.reduceMotion, isFalse);
+    await t.scrollUntilVisible(find.text('Меньше анимации'), 200, scrollable: find.byType(Scrollable).last);
     await t.tap(find.text('Меньше анимации'));
     await t.pumpAndSettle();
     expect(Prefs.i.reduceMotion, isTrue);
-    await t.tap(find.text('Крупный'));
+    // Ползунок размера текста и плитки углов меняют и настройку, и превью сверху.
+    t.widget<Slider>(find.byType(Slider)).onChanged!(2);
     await t.pumpAndSettle();
     expect(Prefs.i.textSize, 17);
+    expect(find.text('Крупный'), findsOneWidget);
+    double previewSize() => t.widget<AnimatedDefaultTextStyle>(find.ancestor(of: find.text('Я за! Возьму гитару'), matching: find.byType(AnimatedDefaultTextStyle)).first).style.fontSize!;
+    expect(previewSize(), 17);
+    await t.scrollUntilVisible(find.text('Острые'), 200, scrollable: find.byType(Scrollable).last);
+    await t.tap(find.text('Острые'));
+    await t.pumpAndSettle();
+    expect(Prefs.i.bubbleRadius, 4);
     await back();
 
     // Выбор в шторке.
