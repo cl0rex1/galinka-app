@@ -7,6 +7,7 @@ import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
 import 'icons.dart';
+import 'theme.dart';
 import 'widgets.dart';
 
 /// Поле поиска на главной. Нажатие — поле перелетает наверх экрана поиска.
@@ -195,7 +196,7 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           Expanded(
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
+              duration: Motion.ms(180),
               child: q.isEmpty
                   ? ListView(key: const ValueKey('recent'), children: [
                       if (!inChat) header('Недавние'),

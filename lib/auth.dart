@@ -237,7 +237,7 @@ class _Shake extends StatelessWidget {
     final first = key == const ValueKey(0) || key == const ValueKey(-1);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: first ? 1 : 0, end: 1),
-      duration: const Duration(milliseconds: 400),
+      duration: Motion.ms(400),
       builder: (_, v, child) => Transform.translate(offset: Offset(6 * math.sin(v * math.pi * 4) * (1 - v), 0), child: child),
       child: child,
     );

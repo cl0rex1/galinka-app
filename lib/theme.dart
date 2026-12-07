@@ -1,10 +1,16 @@
 import 'package:flutter/widgets.dart';
 
+import 'prefs.dart';
+
 /// Кривые из motion в токенах.
 /// Опасное действие: удалить, отменить запись. Один цвет на всё приложение.
 const danger = Color(0xFFFF453A);
 
 abstract final class Motion {
+  /// Длительность короткой анимации; с «Меньше анимации» (своей или системной) — 1 мс: всё сразу на месте.
+  /// Не ноль: AnimatedSize с нулевой длительностью падает при перестройке.
+  static Duration ms(int v) => Prefs.i.still ? const Duration(milliseconds: 1) : Duration(milliseconds: v);
+
   static const screen = Cubic(.2, .8, .2, 1);
 
   /// Сдвиг экрана: мягче [screen] на старте, чтобы первый кадр не прыгал на четверть ширины.

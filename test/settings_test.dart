@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:messenger/appearance.dart';
 import 'package:messenger/prefs.dart';
 import 'package:messenger/settings.dart';
+import 'package:messenger/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -44,8 +45,11 @@ void main() {
     expect(Prefs.i.reduceMotion, isFalse);
     await t.scrollUntilVisible(find.text('Меньше анимации'), 200, scrollable: find.byType(Scrollable).last);
     await t.tap(find.text('Меньше анимации'));
-    await t.pumpAndSettle();
+    await t.pump(); // тумблер переключается сразу, на следующем кадре
+    expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
     expect(Prefs.i.reduceMotion, isTrue);
+    expect(Motion.ms(400), const Duration(milliseconds: 1)); // анимации сразу на месте
+    await t.pumpAndSettle();
     // Ползунок размера текста и плитки углов меняют и настройку, и превью сверху.
     t.widget<Slider>(find.byType(Slider)).onChanged!(2);
     await t.pumpAndSettle();

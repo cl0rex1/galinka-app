@@ -52,7 +52,7 @@ class _EmojiPanelState extends State<EmojiPanel> {
                       child: GestureDetector(
                         onTap: () => setState(() => _tab = i),
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
+                          duration: Motion.ms(220),
                           curve: Motion.screen,
                           width: 40,
                           margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
@@ -69,7 +69,7 @@ class _EmojiPanelState extends State<EmojiPanel> {
         ),
         Expanded(
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
+            duration: Motion.ms(180),
             child: GridView.builder(
               key: ValueKey(_tab),
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),

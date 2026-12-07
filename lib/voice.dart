@@ -225,7 +225,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
               alignment: Alignment.center,
               decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
               child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 160),
+                duration: Motion.ms(160),
                 transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                 child: Icon24(_on ? Ic.pause : Ic.play, key: ValueKey(_on), size: 20, color: onFg, stroke: 2.2),
               ),
@@ -250,7 +250,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
             ),
             // Скорость появляется, когда голосовое начали слушать; касание — 1× → 1,5× → 2×.
             AnimatedSize(
-              duration: const Duration(milliseconds: 220),
+              duration: Motion.ms(220),
               curve: Motion.screen,
               child: _on || _c.value > 0
                   ? Padding(
@@ -269,7 +269,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
                               alignment: Alignment.center,
                               decoration: BoxDecoration(color: meta.withValues(alpha: .16), borderRadius: BorderRadius.circular(9)),
                               child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 200),
+                                duration: Motion.ms(200),
                                 switchInCurve: Motion.pop,
                                 transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
                                 child: Text(
@@ -341,7 +341,7 @@ class MicButton extends StatelessWidget {
         // В закреплённой записи кнопка — только «Отправить»: долгое нажатие на неё начинало новую запись и стирало эту.
         if (!hasText && !locked)
           LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-            () => LongPressGestureRecognizer(duration: const Duration(milliseconds: 40)),
+            () => LongPressGestureRecognizer(duration: Motion.ms(40)),
             (r) => r
               ..onLongPressDown = ((_) => onDown?.call())
               ..onLongPressCancel = onUp
@@ -363,7 +363,7 @@ class MicButton extends StatelessWidget {
           // Пока палец ведёт — кнопка идёт за ним без задержки; отпустили, отменили или закрепили — возвращается с пружинкой.
           TweenAnimationBuilder<Offset>(
             tween: Tween(begin: Offset.zero, end: Offset(lift.dx.clamp(-cancelAt, 0), lift.dy.clamp(-lockAt, 0))),
-            duration: lift == Offset.zero ? const Duration(milliseconds: 420) : Duration.zero,
+            duration: lift == Offset.zero ? Motion.ms(420) : Duration.zero,
             curve: Motion.pop,
             builder: (_, o, child) => Transform.translate(offset: o, child: child),
             child: Stack(
@@ -379,11 +379,11 @@ class MicButton extends StatelessWidget {
                   child: IgnorePointer(
                     child: AnimatedScale(
                       scale: recording ? 1 : .3,
-                      duration: const Duration(milliseconds: 420),
+                      duration: Motion.ms(420),
                       curve: Motion.pop,
                       child: AnimatedOpacity(
                         opacity: recording ? 1 : 0,
-                        duration: const Duration(milliseconds: 260),
+                        duration: Motion.ms(260),
                         child: recording ? RecordBlob(level: level, color: tint) : const SizedBox(),
                       ),
                     ),
@@ -393,19 +393,19 @@ class MicButton extends StatelessWidget {
                   scale: arrow ? .86 : 1,
                   child: AnimatedScale(
               scale: recording && !locked ? 1.55 : 1,
-              duration: const Duration(milliseconds: 260),
+              duration: Motion.ms(260),
               curve: Motion.pop,
               // Свечение дышит вместе с громкостью — как светящийся стеклянный блок.
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
+                duration: Motion.ms(120),
                 width: 44,
                 height: 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
                 // Микрофон ↔ «Отправить»: стрелка вкручивается с пружинкой, микрофон уходит быстро.
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  reverseDuration: const Duration(milliseconds: 140),
+                  duration: Motion.ms(300),
+                  reverseDuration: Motion.ms(140),
                   switchInCurve: Motion.pop,
                   switchOutCurve: Curves.easeIn,
                   transitionBuilder: (c, a) => RotationTransition(
@@ -726,7 +726,7 @@ class RecordBar extends StatelessWidget {
     // Полоса записи въезжает справа, от кнопки.
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 320),
+      duration: Motion.ms(320),
       curve: Motion.screen,
       builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(40 * (1 - v), 0), child: child)),
       child: SizedBox(
@@ -736,7 +736,7 @@ class RecordBar extends StatelessWidget {
         // Точка мигает раз в секунду.
         AnimatedOpacity(
           opacity: seconds.isEven ? 1 : .25,
-          duration: const Duration(milliseconds: 400),
+          duration: Motion.ms(400),
           child: Container(width: 9, height: 9, decoration: BoxDecoration(color: p.acc, shape: BoxShape.circle)),
         ),
         const SizedBox(width: 8),
@@ -859,7 +859,13 @@ class _Shimmer extends StatefulWidget {
 }
 
 class _ShimmerState extends State<_Shimmer> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))..repeat();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Prefs.i.still) _c.repeat(); // с «Меньше анимации» подсказка не переливается
+  }
 
   @override
   void dispose() {

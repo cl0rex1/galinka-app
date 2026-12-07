@@ -156,7 +156,7 @@ class Segmented extends StatelessWidget {
             top: 0,
             bottom: 0,
             width: w,
-            duration: const Duration(milliseconds: 500),
+            duration: Motion.ms(500),
             curve: Motion.screen,
             child: DecoratedBox(decoration: BoxDecoration(color: p.text, borderRadius: BorderRadius.circular(18))),
           ),
@@ -184,7 +184,7 @@ class Segmented extends StatelessWidget {
                         onTap: () => onChanged(i, tap ?? center()),
                         child: Center(
                           child: AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 300),
+                            duration: Motion.ms(300),
                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: i == index ? p.bg : p.text2),
                             child: Text(labels[i]),
                           ),
@@ -355,7 +355,7 @@ class _ToastState extends State<_Toast> with TickerProviderStateMixin {
                                       scale: .5 + .5 * digit,
                                       child: timed
                                           ? AnimatedSwitcher(
-                                              duration: const Duration(milliseconds: 260),
+                                              duration: Motion.ms(260),
                                               // Старая цифра уходит вверх, новая поднимается снизу.
                                               transitionBuilder: (c, a) => FadeTransition(
                                                 opacity: a,

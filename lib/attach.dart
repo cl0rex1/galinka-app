@@ -255,13 +255,13 @@ class _AttachState extends State<_Attach> {
       ),
       Expanded(
         child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
+          duration: Motion.ms(240),
           child: _tab == 0 ? _gallery(p) : _files(p),
         ),
       ),
       // Кнопка отправки выезжает снизу, когда что-то выбрано.
       AnimatedSize(
-        duration: const Duration(milliseconds: 260),
+        duration: Motion.ms(260),
         curve: Motion.screen,
         child: _tab == 0 && _picked.isNotEmpty
             ? Padding(
@@ -337,7 +337,7 @@ class _AttachState extends State<_Attach> {
               child: Stack(fit: StackFit.expand, children: [
                 AnimatedScale(
                   scale: n > 0 ? .88 : 1,
-                  duration: const Duration(milliseconds: 260),
+                  duration: Motion.ms(260),
                   curve: Motion.pop,
                   child: ClipRRect(borderRadius: BorderRadius.circular(n > 0 ? 10 : 0), child: item is AssetEntity ? _Thumb(item) : Photo(item)),
                 ),
@@ -346,7 +346,7 @@ class _AttachState extends State<_Attach> {
                   top: 6,
                   right: 6,
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
+                    duration: Motion.ms(200),
                     width: 24,
                     height: 24,
                     alignment: Alignment.center,

@@ -25,7 +25,7 @@ class _GuideScreenState extends State<GuideScreen> {
     super.dispose();
   }
 
-  void _go(int i) => _pages.animateToPage(i, duration: const Duration(milliseconds: 550), curve: Motion.screen);
+  void _go(int i) => _pages.animateToPage(i, duration: Motion.ms(550), curve: Motion.screen);
   void _next() => _i < _count - 1 ? _go(_i + 1) : Navigator.of(context).pushAndRemoveUntil(riseRoute(const HomeScreen()), (_) => false);
 
   @override
@@ -50,7 +50,7 @@ class _GuideScreenState extends State<GuideScreen> {
                         child: AnimatedFractionallySizedBox(
                           widthFactor: i <= _i ? 1 : 0,
                           heightFactor: 1, // иначе полоска без высоты и не видна
-                          duration: const Duration(milliseconds: 450),
+                          duration: Motion.ms(450),
                           curve: Motion.screen,
                           child: ColoredBox(color: p.acc),
                         ),
@@ -101,7 +101,7 @@ class _IconSlide extends StatelessWidget {
         TweenAnimationBuilder<double>(
           key: ValueKey(active),
           tween: Tween(begin: active ? 0 : 1, end: 1),
-          duration: const Duration(milliseconds: 1200),
+          duration: Motion.ms(1200),
           curve: Motion.screen,
           builder: (_, v, _) => SizedBox.square(dimension: 112, child: CustomPaint(painter: LineIcon(icon(), p.text, v))),
         ),
@@ -312,7 +312,7 @@ class _Swatch extends StatelessWidget {
         hoverColor: Colors.transparent,
         child: AnimatedScale(
           scale: selected ? 1.08 : 1,
-          duration: const Duration(milliseconds: 350),
+          duration: Motion.ms(350),
           curve: Motion.pop,
           child: SizedBox.square(
             dimension: 48,
@@ -321,7 +321,7 @@ class _Swatch extends StatelessWidget {
               children: [
                 AnimatedOpacity(
                   opacity: selected ? 1 : 0,
-                  duration: const Duration(milliseconds: 250),
+                  duration: Motion.ms(250),
                   child: Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,

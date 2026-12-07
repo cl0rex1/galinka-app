@@ -69,7 +69,7 @@ class ContactRow extends StatelessWidget {
             ),
             if (selected != null)
               AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
+                duration: Motion.ms(220),
                 curve: Motion.screen,
                 width: 24,
                 height: 24,
@@ -81,7 +81,7 @@ class ContactRow extends StatelessWidget {
                 ),
                 child: AnimatedScale(
                   scale: selected! ? 1 : 0,
-                  duration: const Duration(milliseconds: 260),
+                  duration: Motion.ms(260),
                   curve: Motion.pop,
                   child: Icon24(Ic.sent, size: 16, color: p.onAcc, stroke: 2.4),
                 ),
@@ -260,7 +260,7 @@ class _NewChatState extends State<_NewChat> {
       ),
       Expanded(
         child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 280),
+          duration: Motion.ms(280),
           switchInCurve: Motion.screen,
           transitionBuilder: (c, a) => FadeTransition(
             opacity: a,
@@ -316,7 +316,7 @@ class _NewChatState extends State<_NewChat> {
   Widget _list(Palette p, List<Contact> shown) => Column(key: const ValueKey('list'), children: [
         // Выбранные — чипы над поиском; крестик убирает.
         AnimatedSize(
-          duration: const Duration(milliseconds: 240),
+          duration: Motion.ms(240),
           curve: Motion.screen,
           alignment: Alignment.topCenter,
           child: _picked.isEmpty

@@ -178,7 +178,7 @@ class _AppearancePage extends StatelessWidget {
   }
 }
 
-const _morph = Duration(milliseconds: 360);
+Duration get _morph => Motion.ms(360);
 
 /// Кусочек переписки ровно как в чате: тема, цвет, размер текста и углы пузырей.
 class _LivePreview extends StatelessWidget {
@@ -336,7 +336,7 @@ class _ThemeCard extends StatelessWidget {
           onTapUp: (d) => onTap(d.globalPosition),
           child: Column(children: [
             AnimatedContainer(
-              duration: const Duration(milliseconds: 260),
+              duration: Motion.ms(260),
               curve: Motion.screen,
               height: 92,
               padding: const EdgeInsets.all(3),
@@ -354,7 +354,7 @@ class _ThemeCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
+                duration: Motion.ms(220),
                 transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                 child: selected ? Padding(padding: const EdgeInsets.only(right: 4), child: Icon24(Ic.check, size: 15, color: p.acc, stroke: 2.4)) : const SizedBox(),
               ),
@@ -402,7 +402,7 @@ class _TextSizeSlider extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
             child: Column(children: [
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
+                duration: Motion.ms(200),
                 transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, .3), end: Offset.zero).animate(a), child: c)),
                 child: Text(_names[i], key: ValueKey(i), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
               ),
@@ -471,7 +471,7 @@ class _CornerTiles extends StatelessWidget {
                       Prefs.i.set('bubble_round', i);
                     },
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 260),
+                      duration: Motion.ms(260),
                       curve: Motion.screen,
                       height: 84,
                       decoration: BoxDecoration(
@@ -481,7 +481,7 @@ class _CornerTiles extends StatelessWidget {
                       ),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         AnimatedContainer(
-                          duration: const Duration(milliseconds: 260),
+                          duration: Motion.ms(260),
                           width: 52,
                           height: 26,
                           decoration: BoxDecoration(
@@ -1090,8 +1090,11 @@ class _Toggle extends StatelessWidget {
   final String label, pref;
   final String? sub;
 
+  // Слушает настройку сам: строка перерисовывается сразу, даже если экран вокруг не перестраивается.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Prefs.i, builder: (context, _) => _build(context));
+
+  Widget _build(BuildContext context) {
     final p = context.pal, s = Prefs.i, on = s.get<bool>(pref);
     void flip() {
       s.set(pref, !on);
@@ -1130,7 +1133,9 @@ class _Choice<T extends Object> extends StatelessWidget {
   final Map<T, String> options;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Prefs.i, builder: (context, _) => _build(context));
+
+  Widget _build(BuildContext context) {
     final s = Prefs.i, now = s.get<T>(pref);
     return _Line(label, value: options[now] ?? '', onTap: () async {
       final p = context.pal;

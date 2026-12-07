@@ -187,7 +187,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Stack(
           children: [
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
+              duration: Motion.ms(220),
               child: _tab == 1
                   ? ContactsView(onOpen: _open, onNewGroup: () => showNewChat(context, onOpen: _open, group: true))
                   : Column(
@@ -227,7 +227,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 Expanded(
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
+                    duration: Motion.ms(200),
                     child: ListView.builder(
                       key: ValueKey(_filter),
                       padding: const EdgeInsets.only(bottom: 110),
@@ -264,7 +264,7 @@ class _Chip extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
+          duration: Motion.ms(220),
           height: 32,
           margin: const EdgeInsets.only(right: 6),
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -428,8 +428,8 @@ class _ChatRow extends StatelessWidget {
                           if (c.mention) badge(Icon24(Ic.at, size: 14, color: p.onAcc, stroke: 2.2)),
                           // Счётчик: новое число выскакивает с пружинкой, прочитанный счётчик сжимается.
                           AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 320),
-                            reverseDuration: const Duration(milliseconds: 160),
+                            duration: Motion.ms(320),
+                            reverseDuration: Motion.ms(160),
                             switchInCurve: Motion.pop,
                             switchOutCurve: Curves.easeIn,
                             transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
@@ -748,7 +748,7 @@ class _TabBar extends StatelessWidget {
                 // Подложка выбранного раздела переезжает под нужную вкладку.
                 AnimatedAlign(
                   alignment: Alignment(-1 + index * 2 / 2, 0),
-                  duration: const Duration(milliseconds: 420),
+                  duration: Motion.ms(420),
                   curve: Motion.screen,
                   child: FractionallySizedBox(
                     widthFactor: 1 / 3,

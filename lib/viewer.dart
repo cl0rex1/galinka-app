@@ -39,8 +39,8 @@ Future<void> openPhotos(BuildContext context, List<Object> photos, int index) {
   Haptic.selectionClick();
   return Navigator.of(context).push(PageRouteBuilder(
     opaque: false,
-    transitionDuration: const Duration(milliseconds: 320),
-    reverseTransitionDuration: const Duration(milliseconds: 260),
+    transitionDuration: Motion.ms(320),
+    reverseTransitionDuration: Motion.ms(260),
     pageBuilder: (_, _, _) => Material(type: MaterialType.transparency, child: _Viewer(photos, index)),
   ));
 }
@@ -144,7 +144,7 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
               ignoring: !_chrome,
               child: AnimatedOpacity(
                 opacity: _chrome && _drag == 0 ? open : 0,
-                duration: const Duration(milliseconds: 180),
+                duration: Motion.ms(180),
                 child: DecoratedBox(
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0x00000000)]),

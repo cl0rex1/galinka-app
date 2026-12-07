@@ -138,7 +138,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _jumpTo(Msg m) {
     final row = _rows[m]?.currentContext;
     if (row == null) return;
-    Scrollable.ensureVisible(row, alignment: .4, duration: const Duration(milliseconds: 420), curve: Motion.screen);
+    Scrollable.ensureVisible(row, alignment: .4, duration: Motion.ms(420), curve: Motion.screen);
     setState(() => _flash = m);
     Timer(const Duration(milliseconds: 1400), () => mounted && _flash == m ? setState(() => _flash = null) : null);
   }
@@ -400,7 +400,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   void _post(Msg m) {
     _msgs.add(m);
-    _list.currentState!.insertItem(0, duration: const Duration(milliseconds: 460));
+    _list.currentState!.insertItem(0, duration: Motion.ms(460));
     setState(() => _reply = null);
   }
   late String? _pin = widget.chat.group && !widget.chat.fresh ? 'сбор в 20:00 на Лесной, 14' : null;
@@ -488,7 +488,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           child: Padding(padding: const EdgeInsets.only(top: 3), child: _Bubble(m, group: group, runStart: false, runEnd: true, quoteFrom: m.reply == null ? null : _who(m.reply!))),
         ),
       ),
-      duration: const Duration(milliseconds: 320),
+      duration: Motion.ms(320),
     );
     setState(() {});
   }
@@ -646,7 +646,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
               ),
             ),
             AnimatedSize(
-              duration: const Duration(milliseconds: 260),
+              duration: Motion.ms(260),
               curve: Motion.screen,
               alignment: Alignment.topCenter,
               child: _pin == null
@@ -754,7 +754,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                             child: Row(children: [
                               // Кружок выбора выезжает слева и сдвигает ленту.
                               AnimatedContainer(
-                                duration: const Duration(milliseconds: 240),
+                                duration: Motion.ms(240),
                                 curve: Motion.screen,
                                 width: _picking ? 34 : 0,
                                 child: UnconstrainedBox(
@@ -814,7 +814,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 children: [
                   // Ответ: цитата над полем, крестик отменяет.
                   AnimatedSize(
-                    duration: const Duration(milliseconds: 220),
+                    duration: Motion.ms(220),
                     curve: Motion.screen,
                     alignment: Alignment.bottomCenter,
                     child: _reply == null && _editing == null
@@ -897,7 +897,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 tooltip: _emoji ? 'Клавиатура' : 'Эмодзи',
                                 onPressed: _toggleEmoji,
                                 icon: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 180),
+                                  duration: Motion.ms(180),
                                   transitionBuilder: (c, a) => RotationTransition(turns: Tween(begin: .75, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
                                   child: Icon24(_emoji ? Ic.keyboard : Ic.smile, key: ValueKey(_emoji), color: _emoji ? p.acc : p.text2),
                                 ),
@@ -934,7 +934,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     final h = _kb - mq.viewPadding.bottom;
                     return AnimatedSize(
                       // Клавиатура сама задаёт ход; без неё панель выезжает анимацией.
-                      duration: inset > 0 || keep && !_emoji ? Duration.zero : const Duration(milliseconds: 260),
+                      duration: inset > 0 || keep && !_emoji ? Duration.zero : Motion.ms(260),
                       curve: Motion.screen,
                       child: SizedBox(
                         width: double.infinity,
@@ -972,7 +972,7 @@ class _Check extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
+      duration: Motion.ms(160),
       width: 22,
       height: 22,
       alignment: Alignment.center,
@@ -1311,7 +1311,7 @@ class _Bubble extends StatelessWidget {
             TweenAnimationBuilder<double>(
               key: ValueKey(reaction),
               tween: Tween(begin: 0, end: 1),
-              duration: const Duration(milliseconds: 420),
+              duration: Motion.ms(420),
               curve: Motion.pop,
               builder: (_, s, child) => Transform.scale(scale: s, alignment: Alignment.centerLeft, child: child),
               child: Container(
