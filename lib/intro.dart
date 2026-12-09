@@ -14,15 +14,13 @@ import 'theme.dart';
 import 'widgets.dart';
 
 // Тайминги первого запуска (в секундах):
-// 0.00..1.78 — 3D-пролёт широкоугольной камеры из правого нижнего угла и выравнивание по центру.
-// 1.78..1.83 — короткий вдох на ровном логотипе Galinka.
-// 1.83..3.15 — сворачивание Galinka → G (буквы уходят в базовую линию, точка влетает в G).
-// 2.95 — появляются кнопки; по нажатию камера влетает сквозь просвет внутри G.
-const _flybySec = 1.78;
-const _holdWordSec = 0.05;
-const _morphStartSec = _flybySec + _holdWordSec; // 1.83
+// 0.00..1.50 — 3D-пролёт широкоугольной камеры из правого нижнего угла и выравнивание по центру.
+// 1.28..2.60 — сворачивание Galinka → G начинается сразу на доводке камеры без лишней паузы.
+// 2.40 — появляются кнопки; по нажатию камера влетает сквозь просвет внутри G.
+const _flybySec = 1.50;
+const _morphStartSec = 1.28;
 const _morphDurSec = 1.32;
-const _revealSec = _morphStartSec + 1.12; // 2.95
+const _revealSec = _morphStartSec + 1.12; // 2.40
 const _diveMs = 820.0;
 const _diveScale = 110.0;
 
@@ -204,7 +202,7 @@ class _IntroPainter extends CustomPainter {
 
     // Плавный 3D-объём (сплошная экструзия в глубину), который незаметно растворяется при выравнивании камеры.
     final depthStrength = math.max(rotY.abs() / 0.72, rotX.abs() / 0.82).clamp(0.0, 1.0);
-    if (depthStrength > 0.01 && morphSec == 0) {
+    if (depthStrength > 0.01) {
       const steps = 10;
       const maxDepth = 30.0;
       for (var i = steps; i >= 1; i--) {
