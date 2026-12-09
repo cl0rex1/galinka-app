@@ -176,16 +176,17 @@ class _IntroPainter extends CustomPainter {
     final camU = (t / _flybySec).clamp(0.0, 1.0);
     final camP = _easeCamera.transform(camU);
 
-    // focusX стартует в правом углу у последних букв (k, a), плавно проезжает перед всем словом до G слева и встаёт в центр (0).
-    final focusX = _cubic1d(camP, 540, 140, -450, 0);
-    final focusY = _cubic1d(camP, 20, 14, 4, 0);
-    final zoom = _cubic1d(camP, 3.15, 2.70, 1.38, 1.0);
-    final rotY = _cubic1d(camP, -0.78, -0.62, -0.16, 0.0); // правые буквы ближе (крупнее), левые уходят в перспективу
-    final rotX = _cubic1d(camP, 0.26, 0.20, 0.045, 0.0); // лёгкий героический взгляд снизу вверх
-    final rotZ = _cubic1d(camP, -0.105, -0.078, -0.016, 0.0); // кинематографичный наклон камеры
+    // Камера стартует низко в правом нижнем углу (ультраширокий ракурс снизу вверх:
+    // нижняя часть букв заметно крупнее и ближе верхней), проезжает вдоль слова до G и встаёт по центру.
+    final focusX = _cubic1d(camP, 500, 130, -440, 0);
+    final focusY = _cubic1d(camP, 110, 66, 14, 0);
+    final zoom = _cubic1d(camP, 2.75, 2.40, 1.32, 1.0);
+    final rotY = _cubic1d(camP, -0.72, -0.56, -0.14, 0.0); // правый край ближе к камере
+    final rotX = _cubic1d(camP, 0.82, 0.60, 0.14, 0.0); // выраженный нижний ракурс (~47°): низ букв значительно крупнее верха
+    final rotZ = _cubic1d(camP, 0.06, 0.04, 0.01, 0.0); // лёгкий кинематографичный завал горизонта
 
-    // Широкоугольное фокусное расстояние, масштабируемое под экран (одинаковый 3D-эффект на телефоне и десктопе).
-    final focal = (size.shortestSide * 1.12).clamp(360.0, 620.0);
+    // Ультраширокоугольное фокусное расстояние: сильная перспектива без обрезки ближней плоскости.
+    final focal = (size.shortestSide * 0.78).clamp(260.0, 440.0);
     final cam = Matrix4.identity()
       ..translateByDouble(center.dx, center.dy, 0, 1)
       ..setEntry(3, 2, -1 / focal)
@@ -202,7 +203,7 @@ class _IntroPainter extends CustomPainter {
       ..transform(cam.storage);
 
     // Плавный 3D-объём (сплошная экструзия в глубину), который незаметно растворяется при выравнивании камеры.
-    final depthStrength = (rotY.abs() / 0.78).clamp(0.0, 1.0);
+    final depthStrength = math.max(rotY.abs() / 0.72, rotX.abs() / 0.82).clamp(0.0, 1.0);
     if (depthStrength > 0.01 && morphSec == 0) {
       const steps = 10;
       const maxDepth = 30.0;
