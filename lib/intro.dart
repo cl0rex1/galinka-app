@@ -14,15 +14,15 @@ import 'theme.dart';
 import 'widgets.dart';
 
 // Тайминги первого запуска (в секундах):
-// 0.00..1.95 — 3D-пролёт широкоугольной камеры перед буквами справа налево и выравнивание по центру.
-// 1.95..2.22 — короткая пауза на ровном логотипе Galinka.
-// 2.22..3.52 — сворачивание Galinka → G (буквы уходят в базовую линию, точка влетает в G).
-// 3.40 — появляются кнопки; по нажатию камера влетает сквозь просвет внутри G.
-const _flybySec = 1.95;
-const _holdWordSec = 0.27;
-const _morphStartSec = _flybySec + _holdWordSec; // 2.22
+// 0.00..1.78 — 3D-пролёт широкоугольной камеры из правого нижнего угла и выравнивание по центру.
+// 1.78..1.83 — короткий вдох на ровном логотипе Galinka.
+// 1.83..3.15 — сворачивание Galinka → G (буквы уходят в базовую линию, точка влетает в G).
+// 2.95 — появляются кнопки; по нажатию камера влетает сквозь просвет внутри G.
+const _flybySec = 1.78;
+const _holdWordSec = 0.05;
+const _morphStartSec = _flybySec + _holdWordSec; // 1.83
 const _morphDurSec = 1.32;
-const _revealSec = _morphStartSec + 1.18; // 3.40
+const _revealSec = _morphStartSec + 1.12; // 2.95
 const _diveMs = 820.0;
 const _diveScale = 110.0;
 
@@ -215,37 +215,20 @@ class _IntroPainter extends CustomPainter {
         canvas
           ..save()
           ..transform(sliceM.storage);
-        _drawWordmark(canvas, morphSec, gHeroMult, shade.withValues(alpha: introAlpha), drawRipple: false);
+        _drawWordmark(canvas, morphSec, gHeroMult, shade.withValues(alpha: introAlpha));
         canvas.restore();
       }
     }
 
-    _drawWordmark(canvas, morphSec, gHeroMult, p.text.withValues(alpha: introAlpha), drawRipple: true);
+    _drawWordmark(canvas, morphSec, gHeroMult, p.text.withValues(alpha: introAlpha));
 
     canvas.restore();
   }
 
-  void _drawWordmark(Canvas canvas, double morphSec, double gHeroMult, Color color, {required bool drawRipple}) {
+  void _drawWordmark(Canvas canvas, double morphSec, double gHeroMult, Color color) {
     final fill = Paint()..color = color;
 
-    // 1. Тонкое импульсное кольцо в момент посадки точки в центр G.
-    if (drawRipple && morphSec >= 1.02 && morphSec <= 1.48) {
-      final ru = ((morphSec - 1.02) / 0.46).clamp(0.0, 1.0);
-      final easeR = _easeSettle.transform(ru);
-      final alpha = (ru < 0.15 ? ru / 0.15 : 1 - (ru - 0.15) / 0.85).clamp(0.0, 1.0) * 0.28;
-      final radius = (GalinkaMark.gSize * 0.5 * gHeroMult) * ui.lerpDouble(0.96, 1.46, easeR)!;
-      final stroke = ui.lerpDouble(4.0, 0.8, easeR)! * gHeroMult;
-      canvas.drawCircle(
-        Offset.zero,
-        radius,
-        Paint()
-          ..color = color.withValues(alpha: color.a * alpha)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke,
-      );
-    }
-
-    // 2. Буквы alinka — уходят вниз за общую базовую линию волной справа налево.
+    // 1. Буквы alinka — уходят вниз за общую базовую линию волной справа налево.
     if (morphSec < 0.62) {
       canvas
         ..save()
@@ -364,9 +347,9 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
     _scene.elapsedSec = elapsed.inMicroseconds / 1e6;
     _scene.tick();
     if (!_done && _readyDone && _scene.elapsedSec >= _revealSec) {
-      _finish(stopAfterRipple: true);
+      _finish(stopAfterSettle: true);
     }
-    if (_done && _scene.elapsedSec >= _morphStartSec + _morphDurSec + 0.25) {
+    if (_done && _scene.elapsedSec >= _morphStartSec + _morphDurSec) {
       _scene
         ..stillG = true
         ..tick();
@@ -391,14 +374,14 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
     if (!mounted || _skipped) return;
     _readyDone = true;
     if (_scene.elapsedSec >= _revealSec) {
-      _finish(stopAfterRipple: true);
+      _finish(stopAfterSettle: true);
     }
   }
 
-  void _finish({bool stopAfterRipple = false}) {
+  void _finish({bool stopAfterSettle = false}) {
     if (_done || !mounted) return;
     _done = true;
-    if (!stopAfterRipple) {
+    if (!stopAfterSettle) {
       _scene
         ..stillG = true
         ..tick();
