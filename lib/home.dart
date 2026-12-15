@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -804,7 +805,7 @@ class SlideRoute<T> extends PageRoute<T> {
     final width = MediaQuery.sizeOf(context).width;
     // Пока палец на экране, анимация не завершена — жест нельзя снимать посреди движения.
     final canSwipe = isCurrent && !isFirst && (animation.isCompleted || navigator!.userGestureInProgress);
-    return _under(
+    return _SystemBackSwipe(route: this, child: _under(
       context,
       animation,
       secondaryAnimation,
@@ -833,7 +834,7 @@ class SlideRoute<T> extends PageRoute<T> {
           ],
         ),
       ),
-    );
+    ));
   }
 
   void _release(double velocity) {
@@ -859,4 +860,52 @@ class SlideRoute<T> extends PageRoute<T> {
     };
     c.addStatusListener(done);
   }
+}
+
+/// Системный жест «Назад» от края на Android 14+ (включён в манифесте ветки `android`):
+/// экран едет за пальцем так же, как при своём свайпе, а не закрывается рывком в конце.
+/// На других платформах таких событий нет, и обёртка ничего не делает.
+class _SystemBackSwipe extends StatefulWidget {
+  const _SystemBackSwipe({required this.route, required this.child});
+
+  final PageRoute<dynamic> route;
+  final Widget child;
+
+  @override
+  State<_SystemBackSwipe> createState() => _SystemBackSwipeState();
+}
+
+class _SystemBackSwipeState extends State<_SystemBackSwipe> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    // Кнопка «Назад» и экраны, которые сами решают, закрываться ли (панель эмодзи, выбор), — обычным путём.
+    if (backEvent.isButtonEvent || !widget.route.isCurrent || !widget.route.popGestureEnabled) return false;
+    widget.route.handleStartBackGesture(progress: 1 - backEvent.progress);
+    return true;
+  }
+
+  @override
+  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) =>
+      widget.route.handleUpdateBackGestureProgress(progress: 1 - backEvent.progress);
+
+  @override
+  void handleCancelBackGesture() => widget.route.handleCancelBackGesture();
+
+  @override
+  void handleCommitBackGesture() => widget.route.handleCommitBackGesture();
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
