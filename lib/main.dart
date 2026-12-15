@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -43,6 +45,9 @@ void _measureFrames() {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Crash.install();
+  // Android 15+ сам растягивает приложение под строку состояния и полоску жестов, Android 14 и раньше — нет:
+  // там полоска внизу оставалась чёрной даже в светлой теме. Включаем то же поведение везде.
+  if (!kIsWeb && Platform.isAndroid) await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   if (_frameStats) _measureFrames();
   final prefs = SharedPreferencesAsync();
   final (seen, appearance, signedIn, _) = await (prefs.getBool(_introSeenKey), Appearance.load(), Session.load(), Prefs.load()).wait;
@@ -103,7 +108,21 @@ class GalinkaApp extends StatelessWidget {
           listenable: Prefs.i,
           builder: (context, _) {
             final mq = MediaQuery.of(context);
-            return MediaQuery(data: mq.copyWith(disableAnimations: mq.disableAnimations || Prefs.i.reduceMotion), child: child!);
+            final dark = p.brightness == Brightness.dark, icons = dark ? Brightness.light : Brightness.dark;
+            // Строка состояния и полоска жестов прозрачные, значки — под тему приложения, а не системы.
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle(
+                statusBarColor: Colors.transparent,
+                statusBarIconBrightness: icons,
+                statusBarBrightness: p.brightness,
+                systemNavigationBarColor: Colors.transparent,
+                systemNavigationBarDividerColor: Colors.transparent,
+                systemNavigationBarIconBrightness: icons,
+                systemStatusBarContrastEnforced: false,
+                systemNavigationBarContrastEnforced: false,
+              ),
+              child: MediaQuery(data: mq.copyWith(disableAnimations: mq.disableAnimations || Prefs.i.reduceMotion), child: child!),
+            );
           },
         ),
         home: signedIn ? const HomeScreen() : IntroScreen(firstLaunch: firstLaunch, ready: ready, onSeen: onIntroSeen),
