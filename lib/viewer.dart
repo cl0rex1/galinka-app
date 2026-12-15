@@ -41,7 +41,11 @@ Future<void> openPhotos(BuildContext context, List<Object> photos, int index) {
     opaque: false,
     transitionDuration: Motion.ms(320),
     reverseTransitionDuration: Motion.ms(260),
-    pageBuilder: (_, _, _) => Material(type: MaterialType.transparency, child: _Viewer(photos, index)),
+    // Фон чёрный в любой теме — значки строки состояния и полоски жестов светлые.
+    pageBuilder: (_, _, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.transparent),
+      child: Material(type: MaterialType.transparency, child: _Viewer(photos, index)),
+    ),
   ));
 }
 
