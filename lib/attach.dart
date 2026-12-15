@@ -169,7 +169,9 @@ class _AttachState extends State<_Attach> {
   void initState() {
     super.initState();
     if (_phone) {
-      _life = AppLifecycleListener(onResume: () => _access != null ? _load() : null);
+      // При возврате только проверяем доступ, а не спрашиваем снова: на Android окно запроса само
+      // ставит приложение на паузу, и после отказа запрос повторялся бы по кругу.
+      _life = AppLifecycleListener(onResume: () => _access != null ? _load(ask: false) : null);
       _load();
     }
   }
@@ -180,9 +182,11 @@ class _AttachState extends State<_Attach> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool ask = true}) async {
     try {
-      final state = await PhotoManager.requestPermissionExtend();
+      final state = ask
+          ? await PhotoManager.requestPermissionExtend()
+          : await PhotoManager.getPermissionState(requestOption: const PermissionRequestOption());
       if (!state.hasAccess) {
         return mounted
             ? setState(() {
@@ -293,7 +297,7 @@ class _AttachState extends State<_Attach> {
             return Material(
               color: p.bubbleIn,
               child: InkWell(
-                onTap: _limited ? () => PhotoManager.presentLimited().then((_) => _load()) : PhotoManager.openSetting,
+                onTap: _limited ? () => PhotoManager.presentLimited().then((_) => _load(ask: false)) : PhotoManager.openSetting,
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [

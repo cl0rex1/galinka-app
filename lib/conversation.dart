@@ -565,10 +565,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 : 'был недавно',
             style: TextStyle(fontSize: 13, color: !c.group && c.online ? p.acc : p.text2),
           );
-    // «Назад» в выборе сначала снимает выбор.
+    // «Назад» сначала прячет панель эмодзи или снимает выбор, и только потом закрывает чат.
     return PopScope(
-      canPop: !_picking,
-      onPopInvokedWithResult: (didPop, _) => didPop ? null : setState(_picked.clear),
+      canPop: !_picking && !_emoji,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_emoji) {
+          _focus.unfocus();
+          return setState(() => _emoji = false);
+        }
+        setState(_picked.clear);
+      },
       child: Scaffold(
       body: Stack(
           children: [

@@ -31,7 +31,11 @@ class _GuideScreenState extends State<GuideScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Scaffold(
+    // «Назад» листает гайд к предыдущему шагу, с первого шага — как обычно.
+    return PopScope(
+      canPop: _i == 0,
+      onPopInvokedWithResult: (didPop, _) => didPop ? null : _go(_i - 1),
+      child: Scaffold(
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 34),
@@ -78,6 +82,7 @@ class _GuideScreenState extends State<GuideScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

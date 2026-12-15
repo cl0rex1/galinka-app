@@ -12,16 +12,19 @@ import 'widgets.dart';
 /// Доступа к микрофону нет: шторка показывает, какой тумблер включить, и ведёт прямо в настройки Galinka.
 Future<void> showMicAccess(BuildContext context) {
   final p = context.pal;
+  // На Android в настройках не тумблер, а «Разрешения» → «Микрофон» с выбором из списка.
+  final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   return showGlassSheet(context, handle: true, builder: (sheet) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const _ToggleHint(),
-          const SizedBox(height: 22),
+          if (!android) ...[const _ToggleHint(), const SizedBox(height: 22)],
           Text('Включите микрофон', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.3, color: p.text)),
           const SizedBox(height: 6),
           Text(
-            'В настройках Galinka переключите «Микрофон». Без него голосовые не записать.',
+            android
+                ? 'В настройках Galinka откройте «Разрешения» → «Микрофон» и разрешите доступ. Без него голосовые не записать.'
+                : 'В настройках Galinka переключите «Микрофон». Без него голосовые не записать.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 15, height: 1.35, color: p.text2),
           ),
