@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'attach.dart';
+import 'contacts.dart';
 import 'emoji.dart';
 import 'home.dart';
 import 'hotbar.dart';
@@ -765,7 +766,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
               child: _pin == null
                   ? const SizedBox(width: double.infinity)
                   : Container(
-                height: 44,
+                height: 48,
                 padding: const EdgeInsets.only(left: 16, right: 4),
                 decoration: BoxDecoration(
                   border: Border(bottom: BorderSide(color: p.line, width: .5)),
@@ -1403,7 +1404,23 @@ class _Bubble extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        if (group) ...[SizedBox(width: 32, child: runEnd ? Avatar(m.author!.substring(0, 1), size: 32) : null), const SizedBox(width: 8)],
+        // Аватарка автора в группе открывает его профиль; палец ловится на 40 × 48 вместе с полем над ней.
+        if (group)
+          runEnd
+              ? Semantics(
+                  button: true,
+                  label: 'Профиль: ${m.author}',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      final a = m.author!;
+                      final who = demoContacts.firstWhere((c) => c.name == a || c.name.startsWith('$a '), orElse: () => Contact(a));
+                      Navigator.of(context).push(slideRoute(ProfileScreen(chat: who.chat, messages: const [])));
+                    },
+                    child: Padding(padding: const EdgeInsets.only(top: 16, right: 8), child: Avatar(m.author!.substring(0, 1), size: 32)),
+                  ),
+                )
+              : const SizedBox(width: 40),
         Flexible(child: bubble),
       ],
     );
