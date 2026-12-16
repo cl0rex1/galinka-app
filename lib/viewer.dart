@@ -39,8 +39,8 @@ Future<void> openPhotos(BuildContext context, List<Object> photos, int index) {
   Haptic.selectionClick();
   return Navigator.of(context).push(PageRouteBuilder(
     opaque: false,
-    transitionDuration: Motion.ms(320),
-    reverseTransitionDuration: Motion.ms(260),
+    transitionDuration: Motion.long,
+    reverseTransitionDuration: Motion.medium,
     // Фон чёрный в любой теме — значки строки состояния и полоски жестов светлые.
     pageBuilder: (_, _, _) => AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.transparent),
@@ -148,7 +148,7 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
               ignoring: !_chrome,
               child: AnimatedOpacity(
                 opacity: _chrome && _drag == 0 ? open : 0,
-                duration: Motion.ms(180),
+                duration: Motion.fast,
                 child: DecoratedBox(
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0x00000000)]),

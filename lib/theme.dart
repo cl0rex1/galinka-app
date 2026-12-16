@@ -11,6 +11,13 @@ abstract final class Motion {
   /// Не ноль: AnimatedSize с нулевой длительностью падает при перестройке.
   static Duration ms(int v) => Prefs.i.still ? const Duration(milliseconds: 1) : Duration(milliseconds: v);
 
+  /// Шкала длительностей: отклик (нажатие, счётчик), смена содержимого, раскрытие, крупное движение.
+  /// Новые анимации берут одну из них; своё число — только у жестов и долгих сцен.
+  static Duration get fast => ms(160);
+  static Duration get short => ms(220);
+  static Duration get medium => ms(280);
+  static Duration get long => ms(380);
+
   static const screen = Cubic(.2, .8, .2, 1);
 
   /// Сдвиг экрана: мягче [screen] на старте, чтобы первый кадр не прыгал на четверть ширины.

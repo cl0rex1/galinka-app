@@ -117,7 +117,7 @@ class _Tabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal, labels = Prefs.i.barLabels, r = BorderRadius.circular(_dot / 2), f = _fill(p, r);
     final tabs = [(Ic.chats, 'Чаты'), (Ic.user, 'Контакты'), (Ic.gear, 'Настройки')];
-    final dur = Motion.ms(320);
+    final dur = Motion.long;
     return Padding(
       padding: const EdgeInsets.all(_pad),
       child: Row(mainAxisSize: MainAxisSize.min, children: [

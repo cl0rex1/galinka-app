@@ -45,7 +45,7 @@ class ChatBackdrop extends StatelessWidget {
         builder: (context, _) {
           final id = Prefs.i.get<String>('chat_bg'), photo = Prefs.i.get<String>('chat_bg_photo');
           return AnimatedSwitcher(
-            duration: Motion.ms(320),
+            duration: Motion.long,
             layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
             child: Backdrop(id, photo: photo, key: ValueKey('$id$photo')),
           );

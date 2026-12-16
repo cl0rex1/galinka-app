@@ -54,7 +54,7 @@ class _GuideScreenState extends State<GuideScreen> {
                         child: AnimatedFractionallySizedBox(
                           widthFactor: i <= _i ? 1 : 0,
                           heightFactor: 1, // иначе полоска без высоты и не видна
-                          duration: Motion.ms(450),
+                          duration: Motion.long,
                           curve: Motion.screen,
                           child: ColoredBox(color: p.acc),
                         ),
@@ -317,7 +317,7 @@ class _Swatch extends StatelessWidget {
         hoverColor: Colors.transparent,
         child: AnimatedScale(
           scale: selected ? 1.08 : 1,
-          duration: Motion.ms(350),
+          duration: Motion.long,
           curve: Motion.pop,
           child: SizedBox.square(
             dimension: 48,
@@ -326,7 +326,7 @@ class _Swatch extends StatelessWidget {
               children: [
                 AnimatedOpacity(
                   opacity: selected ? 1 : 0,
-                  duration: Motion.ms(250),
+                  duration: Motion.short,
                   child: Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
