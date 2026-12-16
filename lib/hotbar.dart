@@ -8,9 +8,9 @@ import 'prefs.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Нижнее меню: капсула из круглых кнопок разделов, выбранный растянут в залитую «таблетку»,
-/// справа отдельный круг действия. При открытии чата капсула перетекает в поле ввода,
-/// круг — в кнопку микрофона (см. [MorphHero]).
+/// Нижнее меню: компактная капсула по размеру иконок, выбранный раздел — «таблетка», которая
+/// раскрывается под подпись; рядом отдельный круг действия. При открытии чата капсула перетекает
+/// в поле ввода, круг — в кнопку микрофона (см. [MorphHero]).
 class Hotbar extends StatelessWidget {
   const Hotbar({super.key, required this.index, required this.onTab, required this.onSettings, this.action});
 
@@ -18,85 +18,82 @@ class Hotbar extends StatelessWidget {
   final ValueChanged<int> onTab;
   final VoidCallback onSettings;
 
-  /// Круг справа: иконка, подпись для чтения с экрана, нажатие. Нет — капсула на всю ширину.
+  /// Круг справа: иконка, подпись для чтения с экрана, нажатие. Нет — только капсула.
   final ({String icon, String label, VoidCallback onTap})? action;
 
-  static const height = 60.0;
+  static const height = 56.0;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Prefs.i,
-        builder: (context, _) {
-          final a = action;
-          return Row(children: [
-            Expanded(
-              child: MorphHero.bar(
-                tag: MorphHero.field,
-                ghost: _Tabs(index: index, onTab: onTab, onSettings: onSettings, fade: false),
-                child: _Shell(radius: height / 2, child: _Tabs(index: index, onTab: onTab, onSettings: onSettings)),
-              ),
-            ),
-            if (a != null) ...[
-              const SizedBox(width: 10),
-              Semantics(
-                button: true,
-                label: a.label,
-                child: GestureDetector(
-                  onTap: a.onTap,
-                  child: Press(
-                    scale: .9,
-                    child: MorphHero.bar(
-                      tag: MorphHero.action,
-                      ghost: Icon24(a.icon, color: context.pal.text),
-                      child: _Shell(
-                        radius: height / 2,
-                        child: SizedBox.square(dimension: height, child: Center(child: Icon24(a.icon, color: context.pal.text))),
-                      ),
-                    ),
+  Widget build(BuildContext context) {
+    final a = action, p = context.pal;
+    return Center(
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        MorphHero.bar(
+          tag: MorphHero.field,
+          ghost: _Tabs(index: index, onTab: onTab, onSettings: onSettings, fade: false),
+          child: _Shell(child: _Tabs(index: index, onTab: onTab, onSettings: onSettings)),
+        ),
+        if (a != null) ...[
+          const SizedBox(width: 8),
+          Semantics(
+            button: true,
+            label: a.label,
+            excludeSemantics: true,
+            child: GestureDetector(
+              onTap: a.onTap,
+              child: Press(
+                scale: .94,
+                child: MorphHero.bar(
+                  tag: MorphHero.action,
+                  ghost: Icon24(a.icon, size: 22, color: p.text),
+                  child: _Shell(
+                    child: SizedBox.square(dimension: height, child: Center(child: Icon24(a.icon, size: 22, color: p.text))),
                   ),
                 ),
               ),
-            ],
-          ]);
-        },
-      );
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
 }
 
-/// Подложка меню: стекло или плотная поверхность — по настройке.
-class _Shell extends StatelessWidget {
-  const _Shell({required this.radius, required this.child});
+/// Тень парящего меню: в светлой теме мягкая, в тёмной её не видно — там край держит тонкая линия.
+List<BoxShadow> barShadow(Palette p, [double k = 1]) => p.brightness == Brightness.dark
+    ? const []
+    : [BoxShadow(color: Colors.black.withValues(alpha: .08 * k), blurRadius: 24, offset: const Offset(0, 8))];
 
-  final double radius;
+/// Подложка меню: стекло или плотная поверхность с тонкой линией по краю — по настройке.
+class _Shell extends StatelessWidget {
+  const _Shell({required this.child});
+
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, r = BorderRadius.circular(radius);
-    final shadow = [BoxShadow(color: Colors.black.withValues(alpha: .22), blurRadius: 28, offset: const Offset(0, 10))];
+    final p = context.pal, r = BorderRadius.circular(Hotbar.height / 2);
     return Prefs.i.barGlass
-        ? DecoratedBox(decoration: BoxDecoration(borderRadius: r, boxShadow: shadow), child: Glass(radius: r, child: child))
+        ? DecoratedBox(decoration: BoxDecoration(borderRadius: r, boxShadow: barShadow(p)), child: Glass(radius: r, child: child))
         : DecoratedBox(
-            decoration: BoxDecoration(color: p.surface, borderRadius: r, border: Border.all(color: p.line), boxShadow: shadow),
+            decoration: BoxDecoration(color: p.surface, borderRadius: r, border: Border.all(color: p.line), boxShadow: barShadow(p)),
             child: child,
           );
   }
 }
 
 /// Заливка выбранного раздела и цвет иконки на ней.
-({Decoration fill, Color fg}) _fill(Palette p, double radius) {
-  final r = BorderRadius.circular(radius);
-  return switch (Prefs.i.barFill) {
-    'contrast' => (fill: BoxDecoration(color: p.text, borderRadius: r), fg: p.bg),
-    'gradient' => (
-        fill: BoxDecoration(
-          borderRadius: r,
-          gradient: LinearGradient(colors: [p.acc, _turn(p.acc, 50)], begin: Alignment.centerLeft, end: Alignment.centerRight),
+({BoxDecoration fill, Color fg}) _fill(Palette p, BorderRadius r) => switch (Prefs.i.barFill) {
+      'contrast' => (fill: BoxDecoration(color: p.text, borderRadius: r), fg: p.bg),
+      'gradient' => (
+          fill: BoxDecoration(
+            borderRadius: r,
+            gradient: LinearGradient(colors: [p.acc, _turn(p.acc, 50)], begin: Alignment.centerLeft, end: Alignment.centerRight),
+          ),
+          fg: p.onAcc,
         ),
-        fg: p.onAcc,
-      ),
-    _ => (fill: BoxDecoration(color: p.acc, borderRadius: r), fg: p.onAcc),
-  };
-}
+      _ => (fill: BoxDecoration(color: p.acc, borderRadius: r), fg: p.onAcc),
+    };
 
 /// Тот же цвет с повёрнутым тоном: у серого акцента «Галинки» градиент остаётся серым.
 Color _turn(Color c, double deg) {
@@ -114,85 +111,62 @@ class _Tabs extends StatelessWidget {
   /// Подпись проявляется при смене раздела; в полёте перетекания — сразу на месте.
   final bool fade;
 
-  static const _pad = 6.0, _dot = Hotbar.height - 2 * _pad, _gap = 4.0;
+  static const _pad = 6.0, _dot = Hotbar.height - 2 * _pad;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, labels = Prefs.i.barLabels, f = _fill(p, _dot / 2);
+    final p = context.pal, labels = Prefs.i.barLabels, r = BorderRadius.circular(_dot / 2), f = _fill(p, r);
     final tabs = [(Ic.chats, 'Чаты'), (Ic.user, 'Контакты'), (Ic.gear, 'Настройки')];
-    return SizedBox(
-      height: Hotbar.height,
-      child: LayoutBuilder(builder: (context, box) {
-        // Невыбранные — круги, выбранный забирает остаток ширины.
-        final wide = box.maxWidth - 2 * _pad - (tabs.length - 1) * (_dot + _gap);
-        double left(int i) => _pad + i * (_dot + _gap) + (index < i ? wide - _dot : 0);
-        double width(int i) => i == index ? wide : _dot;
-        final dur = Motion.ms(420);
-        return Stack(children: [
-          AnimatedPositioned(
-            duration: dur,
-            curve: Motion.screen,
-            left: left(index),
-            width: wide,
-            top: _pad,
-            height: _dot,
-            child: DecoratedBox(decoration: f.fill),
-          ),
-          for (final (i, (icon, label)) in tabs.indexed)
-            AnimatedPositioned(
-              duration: dur,
-              curve: Motion.screen,
-              left: left(i),
-              width: width(i),
-              top: _pad,
-              height: _dot,
-              child: Semantics(
-                button: true,
-                selected: i == index,
-                label: label,
-                excludeSemantics: true,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    Haptic.selectionClick();
-                    i == 2 ? onSettings() : onTab(i);
-                  },
-                  child: Press(
-                    scale: .9,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: i == index ? null : p.text.withValues(alpha: .06),
-                        shape: BoxShape.circle,
-                      ),
-                      // Подпись проявляется, пока «таблетка» растягивается; лишнее обрезается.
-                      child: ClipRect(
-                        child: OverflowBox(
-                          minWidth: 0,
-                          maxWidth: double.infinity,
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon24(icon, color: i == index ? f.fg : p.text2, stroke: i == index ? 2.1 : 1.8),
-                            if (i == index && labels)
-                              TweenAnimationBuilder<double>(
-                                key: ValueKey(index),
-                                tween: Tween(begin: fade ? 0 : 1, end: 1),
-                                duration: dur,
-                                curve: Motion.screen,
-                                builder: (_, v, child) => Opacity(opacity: v, child: child),
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 8),
-                                  child: Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: f.fg)),
-                                ),
-                              ),
-                          ]),
+    final dur = Motion.ms(320);
+    return Padding(
+      padding: const EdgeInsets.all(_pad),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final (i, (icon, label)) in tabs.indexed)
+          Semantics(
+            button: true,
+            selected: i == index,
+            label: label,
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                Haptic.selectionClick();
+                i == 2 ? onSettings() : onTab(i);
+              },
+              child: Press(
+                scale: .94,
+                // Выбранный залит и раскрывается под подпись, остальные — только иконка.
+                child: AnimatedContainer(
+                  duration: dur,
+                  curve: Motion.screen,
+                  height: _dot,
+                  constraints: const BoxConstraints(minWidth: _dot),
+                  padding: EdgeInsets.symmetric(horizontal: i == index && labels ? 14 : 0),
+                  decoration: i == index ? f.fill : BoxDecoration(color: f.fill.color?.withValues(alpha: 0), borderRadius: r),
+                  child: AnimatedSize(
+                    duration: dur,
+                    curve: Motion.screen,
+                    child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon24(icon, size: 22, color: i == index ? f.fg : p.text2, stroke: i == index ? 2 : 1.8),
+                      if (i == index && labels)
+                        TweenAnimationBuilder<double>(
+                          key: ValueKey(index),
+                          tween: Tween(begin: fade ? 0 : 1, end: 1),
+                          duration: dur,
+                          curve: Motion.screen,
+                          builder: (_, v, child) => Opacity(opacity: v, child: child),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: f.fg)),
+                          ),
                         ),
-                      ),
-                    ),
+                    ]),
                   ),
                 ),
               ),
             ),
-        ]);
-      }),
+          ),
+      ]),
     );
   }
 }
@@ -239,7 +213,7 @@ class MorphHero extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: r,
-              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .22 * (1 - v)), blurRadius: 28, offset: const Offset(0, 10))],
+              boxShadow: barShadow(p, 1 - v),
             ),
             child: ClipRRect(
               borderRadius: r,
