@@ -224,11 +224,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
                   child: SearchField(onTap: () => Navigator.of(context).push(riseRoute(SearchScreen(chats: _chats, onOpen: _open)))),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                   child: Row(
                     children: [
                       _Chip('Все', selected: _filter == 0, onTap: () => setState(() => _filter = 0)),
@@ -293,12 +293,15 @@ class _Chip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
+      // Капсула 32 в высоту, а палец ловится на 48: поля сверху, снизу и справа тоже нажимаются.
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: AnimatedContainer(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 8, right: 6),
+          child: AnimatedContainer(
           duration: Motion.short,
           height: 32,
-          margin: const EdgeInsets.only(right: 6),
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.center,
           decoration: BoxDecoration(color: selected ? p.text : Colors.transparent, borderRadius: BorderRadius.circular(16)),
@@ -315,6 +318,7 @@ class _Chip extends StatelessWidget {
             ),
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? p.bg : p.text2),
           ),
+        ),
         ),
       ),
     );

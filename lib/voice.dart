@@ -398,8 +398,8 @@ class MicButton extends StatelessWidget {
               // Свечение дышит вместе с громкостью — как светящийся стеклянный блок.
               child: AnimatedContainer(
                 duration: Motion.fast,
-                width: 44,
-                height: 44,
+                width: 48,
+                height: 48,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
                 // Микрофон ↔ «Отправить»: стрелка вкручивается с пружинкой, микрофон уходит быстро.
@@ -602,7 +602,7 @@ class _BinDropState extends State<BinDrop> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final p = context.pal;
     return SizedBox(
-      height: 44,
+      height: 48,
       child: ClipRect(
         clipper: const _OpenTop(),
         child: AnimatedBuilder(
@@ -730,7 +730,7 @@ class RecordBar extends StatelessWidget {
       curve: Motion.screen,
       builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(40 * (1 - v), 0), child: child)),
       child: SizedBox(
-      height: 44,
+      height: 48,
       child: Row(children: [
         const SizedBox(width: 16),
         // Точка мигает раз в секунду.
