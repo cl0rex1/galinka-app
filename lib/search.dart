@@ -29,10 +29,14 @@ class SearchField extends StatelessWidget {
       tag: 'search',
       child: Material(
         type: MaterialType.transparency,
-        child: Container(
-          height: 40,
+        // На главной поле — кнопка, и нажимается целиком, вместе с лупой и краями.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+          height: 44,
           padding: const EdgeInsets.only(left: 12),
-          decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(22)),
           child: Row(children: [
             Icon24(Ic.search, size: 20, color: p.text2),
             const SizedBox(width: 8),
@@ -40,11 +44,7 @@ class SearchField extends StatelessWidget {
               child: onTap != null
                   ? Semantics(
                       button: true,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onTap,
-                        child: Align(alignment: Alignment.centerLeft, child: Text('Поиск', style: TextStyle(fontSize: 15, color: p.text2))),
-                      ),
+                      child: Align(alignment: Alignment.centerLeft, child: Text('Поиск', style: TextStyle(fontSize: 15, color: p.text2))),
                     )
                   : TextField(
                       controller: controller,
@@ -68,11 +68,12 @@ class SearchField extends StatelessWidget {
                     controller!.clear();
                     onChanged?.call('');
                   },
-                  // Цель 44 × 40: значок мелкий, палец — нет.
-                  child: SizedBox(width: 44, height: 40, child: Center(child: Icon24(Ic.close, size: 18, color: p.text2))),
+                  // Цель 48 × 44: значок мелкий, палец — нет.
+                  child: SizedBox(width: 48, height: 44, child: Center(child: Icon24(Ic.close, size: 18, color: p.text2))),
                 ),
               ),
           ]),
+        ),
         ),
       ),
     );

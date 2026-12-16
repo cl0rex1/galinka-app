@@ -868,11 +868,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     children: [
                       // Состав ряда не меняется во время записи — иначе кнопка микрофона потеряет палец.
                       SizedBox(
-                        width: 44,
-                        height: 44,
+                        width: 48,
+                        height: 48,
                         child: _rec || _binned != null
                             ? null
-                            : BarShell(radius: 22, child: TapIcon(
+                            : BarShell(radius: 24, child: TapIcon(
                                 tooltip: 'Вложение',
                                 onPressed: () async {
                                   final a = await showAttach(context);
@@ -887,7 +887,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       Expanded(
                         child: _rec
                             ? BarShell(
-                                radius: 22,
+                                radius: 24,
                                 child: RecordBar(
                                   seconds: _clock.elapsed.inSeconds,
                                   wave: _wave,
@@ -897,7 +897,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 ),
                               )
                             : _binned != null
-                                ? BarShell(radius: 22, child: BinDrop(seconds: _binned!, onDone: () => setState(() => _binned = null)))
+                                ? BarShell(radius: 24, child: BinDrop(seconds: _binned!, onDone: () => setState(() => _binned = null)))
                                 : MorphHero.chat(
                           tag: MorphHero.field,
                           ghost: Padding(
@@ -915,9 +915,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
                             ]),
                           ),
                           child: BarShell(
-                          radius: 22,
+                          radius: 24,
+                          // Поле ловит касание всей капсулой, а не только строкой текста в 23 px.
+                          child: GestureDetector(
+                          onTap: _focus.requestFocus,
                           child: Container(
-                          constraints: const BoxConstraints(minHeight: 44),
+                          constraints: const BoxConstraints(minHeight: 48),
                           padding: const EdgeInsets.only(left: 16, right: 4),
                           child: Row(
                             children: [
@@ -951,6 +954,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               ),
                             ],
                           ),
+                        ),
                         ),
                         ),
                         ),

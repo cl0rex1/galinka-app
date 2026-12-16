@@ -145,18 +145,18 @@ class Segmented extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    // Сегмент нажимается во всю высоту 48; бегунок отступает от рамки на 4.
     return Container(
-      height: 44,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: p.line2)),
+      height: 48,
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: p.line2)),
       child: LayoutBuilder(builder: (context, box) {
         final w = box.maxWidth / labels.length;
         return Stack(children: [
           AnimatedPositioned(
-            left: w * index,
-            top: 0,
-            bottom: 0,
-            width: w,
+            left: w * index + 4,
+            top: 4,
+            bottom: 4,
+            width: w - 8,
             duration: Motion.ms(500),
             curve: Motion.screen,
             child: DecoratedBox(decoration: BoxDecoration(color: p.text, borderRadius: BorderRadius.circular(18))),

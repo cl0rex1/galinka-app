@@ -108,7 +108,7 @@ class _Tabs extends StatelessWidget {
   final int index;
   final ValueChanged<int> onTab;
 
-  static const _pad = 6.0, _dot = Hotbar.height - 2 * _pad;
+  static const _pad = 6.0, _dot = Hotbar.height - 2 * _pad, _slot = 52.0;
 
   @override
   Widget build(BuildContext context) {
@@ -117,30 +117,32 @@ class _Tabs extends StatelessWidget {
     final dur = Motion.long;
     const style = TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
     // Ширины считаются заранее: одна «таблетка» едет под выбранный раздел и растягивается под его подпись.
-    double width(int i) {
+    // Таблетка без подписи — круг 44, а место под палец у каждой вкладки 52 в ширину и вся высота меню.
+    double pill(int i) {
       if (i != index || !labels) return _dot;
       final t = TextPainter(text: TextSpan(text: tabs[i].$2, style: style), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context))..layout();
       return 14 + 22 + 8 + t.width + 14;
     }
 
-    final widths = [for (var i = 0; i < tabs.length; i++) width(i)];
-    final left = widths.take(index).fold(0.0, (a, b) => a + b);
+    double slot(int i) => i == index && labels ? pill(i) : _slot;
+    final widths = [for (var i = 0; i < tabs.length; i++) slot(i)];
+    final left = widths.take(index).fold(0.0, (a, b) => a + b) + (widths[index] - pill(index)) / 2;
     return Padding(
-      padding: const EdgeInsets.all(_pad),
+      padding: const EdgeInsets.symmetric(horizontal: _pad),
       // Ширина всей капсулы тоже едет: подписи разной длины, и без этого меню дёргается при смене раздела.
       child: AnimatedContainer(
         duration: dur,
         curve: Motion.screen,
-        height: _dot,
+        height: Hotbar.height,
         width: widths.fold<double>(0, (a, b) => a + b),
         child: Stack(children: [
           AnimatedPositioned(
             duration: dur,
             curve: Motion.screen,
             left: left,
-            top: 0,
-            bottom: 0,
-            width: widths[index],
+            top: _pad,
+            bottom: _pad,
+            width: pill(index),
             child: DecoratedBox(decoration: f.fill),
           ),
           Row(children: [
@@ -162,10 +164,10 @@ class _Tabs extends StatelessWidget {
                       duration: dur,
                       curve: Motion.screen,
                       width: widths[i],
-                      height: _dot,
+                      height: Hotbar.height,
                       // Содержимое прижато влево и обрезается справа: подпись уходящего раздела гаснет,
                       // пока он сжимается, а не пропадает в первый же кадр.
-                      padding: EdgeInsets.only(left: i == index && labels ? 14 : (_dot - 22) / 2),
+                      padding: EdgeInsets.only(left: i == index && labels ? 14 : (_slot - 22) / 2),
                       child: ClipRect(
                         child: OverflowBox(
                           maxWidth: double.infinity,
@@ -232,7 +234,7 @@ class MorphHero extends StatelessWidget {
       animation: t,
       builder: (context, _) {
         final v = t.value, out = (1 - v * 2.5).clamp(0.0, 1.0), inn = ((v - .4) / .6).clamp(0.0, 1.0);
-        final r = BorderRadius.circular(round ? lerpDouble(Hotbar.height / 2, 22, v)! : 999);
+        final r = BorderRadius.circular(round ? lerpDouble(Hotbar.height / 2, 24, v)! : 999);
         // Поле ввода в той же подложке, что и меню, — меняется только форма; круг заливается акцентом.
         final fill = round ? 0.0 : v;
         return Material(
