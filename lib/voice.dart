@@ -225,7 +225,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
               alignment: Alignment.center,
               decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
               child: AnimatedSwitcher(
-                duration: Motion.ms(160),
+                duration: Motion.fast,
                 transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                 child: Icon24(_on ? Ic.pause : Ic.play, key: ValueKey(_on), size: 20, color: onFg, stroke: 2.2),
               ),
@@ -250,7 +250,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
             ),
             // Скорость появляется, когда голосовое начали слушать; касание — 1× → 1,5× → 2×.
             AnimatedSize(
-              duration: Motion.ms(220),
+              duration: Motion.short,
               curve: Motion.screen,
               child: _on || _c.value > 0
                   ? Padding(
@@ -269,7 +269,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
                               alignment: Alignment.center,
                               decoration: BoxDecoration(color: meta.withValues(alpha: .16), borderRadius: BorderRadius.circular(9)),
                               child: AnimatedSwitcher(
-                                duration: Motion.ms(200),
+                                duration: Motion.short,
                                 switchInCurve: Motion.pop,
                                 transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
                                 child: Text(
@@ -363,7 +363,7 @@ class MicButton extends StatelessWidget {
           // Пока палец ведёт — кнопка идёт за ним без задержки; отпустили, отменили или закрепили — возвращается с пружинкой.
           TweenAnimationBuilder<Offset>(
             tween: Tween(begin: Offset.zero, end: Offset(lift.dx.clamp(-cancelAt, 0), lift.dy.clamp(-lockAt, 0))),
-            duration: lift == Offset.zero ? Motion.ms(420) : Duration.zero,
+            duration: lift == Offset.zero ? Motion.long : Duration.zero,
             curve: Motion.spring,
             builder: (_, o, child) => Transform.translate(offset: o, child: child),
             child: Stack(
@@ -379,11 +379,11 @@ class MicButton extends StatelessWidget {
                   child: IgnorePointer(
                     child: AnimatedScale(
                       scale: recording ? 1 : .3,
-                      duration: Motion.ms(420),
+                      duration: Motion.long,
                       curve: Motion.spring,
                       child: AnimatedOpacity(
                         opacity: recording ? 1 : 0,
-                        duration: Motion.ms(260),
+                        duration: Motion.medium,
                         child: recording ? RecordBlob(level: level, color: tint) : const SizedBox(),
                       ),
                     ),
@@ -393,19 +393,19 @@ class MicButton extends StatelessWidget {
                   scale: arrow ? .86 : 1,
                   child: AnimatedScale(
               scale: recording && !locked ? 1.55 : 1,
-              duration: Motion.ms(260),
+              duration: Motion.medium,
               curve: Motion.spring,
               // Свечение дышит вместе с громкостью — как светящийся стеклянный блок.
               child: AnimatedContainer(
-                duration: Motion.ms(120),
+                duration: Motion.fast,
                 width: 44,
                 height: 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
                 // Микрофон ↔ «Отправить»: стрелка вкручивается с пружинкой, микрофон уходит быстро.
                 child: AnimatedSwitcher(
-                  duration: Motion.ms(300),
-                  reverseDuration: Motion.ms(140),
+                  duration: Motion.medium,
+                  reverseDuration: Motion.fast,
                   switchInCurve: Motion.spring,
                   switchOutCurve: Curves.easeIn,
                   transitionBuilder: (c, a) => RotationTransition(
@@ -726,7 +726,7 @@ class RecordBar extends StatelessWidget {
     // Полоса записи въезжает справа, от кнопки.
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: Motion.ms(320),
+      duration: Motion.long,
       curve: Motion.screen,
       builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(40 * (1 - v), 0), child: child)),
       child: SizedBox(
@@ -736,7 +736,7 @@ class RecordBar extends StatelessWidget {
         // Точка мигает раз в секунду.
         AnimatedOpacity(
           opacity: seconds.isEven ? 1 : .25,
-          duration: Motion.ms(400),
+          duration: Motion.long,
           child: Container(width: 9, height: 9, decoration: BoxDecoration(color: p.acc, shape: BoxShape.circle)),
         ),
         const SizedBox(width: 8),

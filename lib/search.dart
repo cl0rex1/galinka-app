@@ -197,7 +197,7 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           Expanded(
             child: AnimatedSwitcher(
-              duration: Motion.ms(180),
+              duration: Motion.fast,
               child: q.isEmpty
                   ? ListView(key: const ValueKey('recent'), children: [
                       if (!inChat) header('Недавние'),

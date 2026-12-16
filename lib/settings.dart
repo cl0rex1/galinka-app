@@ -192,7 +192,7 @@ class _AppearancePage extends StatelessWidget {
   }
 }
 
-Duration get _morph => Motion.ms(360);
+Duration get _morph => Motion.long;
 
 /// Кусочек переписки ровно как в чате: тема, цвет, размер текста и углы пузырей.
 class _LivePreview extends StatelessWidget {
@@ -353,7 +353,7 @@ class _ThemeCard extends StatelessWidget {
           onTapUp: (d) => onTap(d.globalPosition),
           child: Column(children: [
             AnimatedContainer(
-              duration: Motion.ms(260),
+              duration: Motion.medium,
               curve: Motion.screen,
               height: 92,
               padding: const EdgeInsets.all(3),
@@ -371,7 +371,7 @@ class _ThemeCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               AnimatedSwitcher(
-                duration: Motion.ms(220),
+                duration: Motion.short,
                 transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
                 child: selected ? Padding(padding: const EdgeInsets.only(right: 4), child: Icon24(Ic.check, size: 15, color: p.acc, stroke: 2.4)) : const SizedBox(),
               ),
@@ -419,7 +419,7 @@ class _TextSizeSlider extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
             child: Column(children: [
               AnimatedSwitcher(
-                duration: Motion.ms(200),
+                duration: Motion.short,
                 transitionBuilder: (c, a) => FadeTransition(opacity: a, child: SlideTransition(position: Tween(begin: const Offset(0, .3), end: Offset.zero).animate(a), child: c)),
                 child: Text(_names[i], key: ValueKey(i), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
               ),
@@ -488,7 +488,7 @@ class _CornerTiles extends StatelessWidget {
                       Prefs.i.set('bubble_round', i);
                     },
                     child: AnimatedContainer(
-                      duration: Motion.ms(260),
+                      duration: Motion.medium,
                       curve: Motion.screen,
                       height: 84,
                       decoration: BoxDecoration(
@@ -498,7 +498,7 @@ class _CornerTiles extends StatelessWidget {
                       ),
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         AnimatedContainer(
-                          duration: Motion.ms(260),
+                          duration: Motion.medium,
                           width: 52,
                           height: 26,
                           decoration: BoxDecoration(
@@ -570,7 +570,7 @@ class _WallpaperTiles extends StatelessWidget {
                     width: 76,
                     child: Column(children: [
                       AnimatedContainer(
-                        duration: Motion.ms(260),
+                        duration: Motion.medium,
                         curve: Motion.screen,
                         height: 112,
                         padding: const EdgeInsets.all(3),

@@ -45,7 +45,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Press(
               child: AnimatedContainer(
-                duration: Motion.ms(240),
+                duration: Motion.short,
                 curve: Motion.screen,
                 decoration: BoxDecoration(color: on ? p.acc.withValues(alpha: .16) : p.bubbleIn, borderRadius: BorderRadius.circular(16)),
                 child: Material(
@@ -58,14 +58,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       height: 64,
                       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         AnimatedSwitcher(
-                          duration: Motion.ms(280),
+                          duration: Motion.medium,
                           switchInCurve: Motion.pop,
                           transitionBuilder: (child, a) => ScaleTransition(scale: Tween(begin: .6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: child)),
                           child: Icon24(icon, key: ValueKey(icon), size: 22, color: on ? p.acc : p.text),
                         ),
                         const SizedBox(height: 4),
                         AnimatedDefaultTextStyle(
-                          duration: Motion.ms(240),
+                          duration: Motion.short,
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: on ? p.acc : p.text),
                           child: Text(label),
                         ),
@@ -188,7 +188,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 12),
           AnimatedSwitcher(
-            duration: Motion.ms(220),
+            duration: Motion.short,
             switchInCurve: Motion.screen,
             child: KeyedSubtree(key: ValueKey(_tab), child: media),
           ),

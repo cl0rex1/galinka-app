@@ -185,7 +185,7 @@ class Segmented extends StatelessWidget {
                         onTap: () => onChanged(i, tap ?? center()),
                         child: Center(
                           child: AnimatedDefaultTextStyle(
-                            duration: Motion.ms(300),
+                            duration: Motion.medium,
                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: i == index ? p.bg : p.text2),
                             child: Text(labels[i]),
                           ),
@@ -356,7 +356,7 @@ class _ToastState extends State<_Toast> with TickerProviderStateMixin {
                                       scale: .5 + .5 * digit,
                                       child: timed
                                           ? AnimatedSwitcher(
-                                              duration: Motion.ms(260),
+                                              duration: Motion.medium,
                                               // Старая цифра уходит вверх, новая поднимается снизу.
                                               transitionBuilder: (c, a) => FadeTransition(
                                                 opacity: a,

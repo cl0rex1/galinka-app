@@ -453,7 +453,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
             ignoring: _done,
             child: AnimatedOpacity(
               opacity: _done || !widget.firstLaunch ? 0 : 1,
-              duration: Motion.ms(300),
+              duration: Motion.medium,
               child: QuietButton('Пропустить', onTap: _skip),
             ),
           ),
