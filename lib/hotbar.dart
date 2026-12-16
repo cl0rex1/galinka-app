@@ -118,55 +118,80 @@ class _Tabs extends StatelessWidget {
     final p = context.pal, labels = Prefs.i.barLabels, r = BorderRadius.circular(_dot / 2), f = _fill(p, r);
     final tabs = [(Ic.chats, 'Чаты'), (Ic.user, 'Контакты'), (Ic.gear, 'Настройки')];
     final dur = Motion.long;
+    const style = TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
+    // Ширины считаются заранее: одна «таблетка» едет под выбранный раздел и растягивается под его подпись.
+    double width(int i) {
+      if (i != index || !labels) return _dot;
+      final t = TextPainter(text: TextSpan(text: tabs[i].$2, style: style), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context))..layout();
+      return 14 + 22 + 8 + t.width + 14;
+    }
+
+    final widths = [for (var i = 0; i < tabs.length; i++) width(i)];
+    final left = widths.take(index).fold(0.0, (a, b) => a + b);
     return Padding(
       padding: const EdgeInsets.all(_pad),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final (i, (icon, label)) in tabs.indexed)
-          Semantics(
-            button: true,
-            selected: i == index,
-            label: label,
-            excludeSemantics: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                Haptic.selectionClick();
-                onTab(i);
-              },
-              child: Press(
-                scale: .94,
-                // Выбранный залит и раскрывается под подпись, остальные — только иконка.
-                child: AnimatedContainer(
-                  duration: dur,
-                  curve: Motion.screen,
-                  height: _dot,
-                  constraints: const BoxConstraints(minWidth: _dot),
-                  padding: EdgeInsets.symmetric(horizontal: i == index && labels ? 14 : 0),
-                  decoration: i == index ? f.fill : BoxDecoration(color: f.fill.color?.withValues(alpha: 0), borderRadius: r),
-                  child: AnimatedSize(
-                    duration: dur,
-                    curve: Motion.screen,
-                    child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon24(icon, size: 22, color: i == index ? f.fg : p.text2, stroke: i == index ? 2 : 1.8),
-                      if (i == index && labels)
-                        TweenAnimationBuilder<double>(
-                          key: ValueKey(index),
-                          tween: Tween(begin: fade ? 0 : 1, end: 1),
-                          duration: dur,
-                          curve: Motion.screen,
-                          builder: (_, v, child) => Opacity(opacity: v, child: child),
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 8),
-                            child: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: f.fg)),
+      child: SizedBox(
+        height: _dot,
+        width: widths.fold<double>(0, (a, b) => a + b),
+        child: Stack(children: [
+          AnimatedPositioned(
+            duration: dur,
+            curve: Motion.screen,
+            left: left,
+            top: 0,
+            bottom: 0,
+            width: widths[index],
+            child: DecoratedBox(decoration: f.fill),
+          ),
+          Row(children: [
+            for (final (i, (icon, label)) in tabs.indexed)
+              Semantics(
+                button: true,
+                selected: i == index,
+                label: label,
+                excludeSemantics: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    Haptic.selectionClick();
+                    onTab(i);
+                  },
+                  child: Press(
+                    scale: .94,
+                    child: AnimatedContainer(
+                      duration: dur,
+                      curve: Motion.screen,
+                      width: widths[i],
+                      height: _dot,
+                      child: ClipRect(
+                        child: OverflowBox(
+                          maxWidth: double.infinity,
+                          child: TweenAnimationBuilder<Color?>(
+                            tween: ColorTween(end: i == index ? f.fg : p.text2),
+                            duration: Motion.short,
+                            builder: (_, c, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon24(icon, size: 22, color: c, stroke: i == index ? 2 : 1.8),
+                              if (i == index && labels)
+                                TweenAnimationBuilder<double>(
+                                  key: ValueKey(index),
+                                  tween: Tween(begin: fade ? 0 : 1, end: 1),
+                                  duration: dur,
+                                  // Подпись проявляется, когда таблетка почти доехала: иначе она торчит за её краем.
+                                  curve: const Interval(.45, 1, curve: Curves.easeOut),
+                                  builder: (_, v, child) => Opacity(opacity: v, child: child),
+                                  child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(label, style: style.copyWith(color: c))),
+                                ),
+                            ]),
                           ),
                         ),
-                    ]),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-      ]),
+          ]),
+        ]),
+      ),
     );
   }
 }
