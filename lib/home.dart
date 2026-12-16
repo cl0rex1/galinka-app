@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'contacts.dart';
+import 'hotbar.dart';
 import 'conversation.dart';
 import 'icons.dart';
 import 'prefs.dart';
@@ -203,10 +204,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -.6, color: p.text),
                         ),
                       ),
-                      TapIcon(
-                        tooltip: 'Новый чат',
-                        onPressed: () => showNewChat(context, onOpen: _open),
-                        icon: Icon24(Ic.pen, color: p.acc),
+                      // Новый чат — в круге у меню; здесь карандаш, только если круг занят другим.
+                      ListenableBuilder(
+                        listenable: Prefs.i,
+                        builder: (context, _) => Prefs.i.barAction == 'new'
+                            ? const SizedBox(height: 48)
+                            : TapIcon(
+                                tooltip: 'Новый чат',
+                                onPressed: () => showNewChat(context, onOpen: _open),
+                                icon: Icon24(Ic.pen, color: p.acc),
+                              ),
                       ),
                     ],
                   ),
@@ -239,7 +246,28 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
             ),
-            Positioned(left: 16, right: 16, bottom: 24, child: _TabBar(index: _tab, onTab: (i) => setState(() => _tab = i))),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 24,
+              child: ListenableBuilder(
+                listenable: Prefs.i,
+                builder: (context, _) => Hotbar(
+                  index: _tab,
+                  onTab: (i) => setState(() => _tab = i),
+                  onSettings: () => Navigator.of(context).push(slideRoute(const SettingsScreen())),
+                  action: switch (Prefs.i.barAction) {
+                    'new' => (icon: Ic.pen, label: 'Новый чат', onTap: () => showNewChat(context, onOpen: _open)),
+                    'search' => (
+                        icon: Ic.search,
+                        label: 'Поиск',
+                        onTap: () => Navigator.of(context).push(riseRoute(SearchScreen(chats: _chats, onOpen: _open))),
+                      ),
+                    _ => null,
+                  },
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -686,81 +714,6 @@ class _ArchiveScreenState extends State<_ArchiveScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Нижняя капсула разделов.
-class _TabBar extends StatelessWidget {
-  const _TabBar({required this.index, required this.onTab});
-
-  final int index;
-  final ValueChanged<int> onTab;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    Widget tab(String icon, String label, {bool on = false, VoidCallback? onTap}) => Expanded(
-      child: Semantics(
-        button: true,
-        selected: on,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Press(
-            scale: .9,
-            child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon24(icon, color: on ? p.text : p.text2, stroke: on ? 2.2 : 1.8),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: on ? p.text : p.text2),
-              ),
-            ],
-          ),
-          ),
-        ),
-      ),
-    );
-    // Стекло: список виден сквозь панель размытым и насыщенным.
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .22), blurRadius: 28, offset: const Offset(0, 10))],
-      ),
-      child: Glass(
-        radius: BorderRadius.circular(32),
-          child: Container(
-            height: 64,
-            padding: const EdgeInsets.all(5),
-            child: Stack(
-              children: [
-                // Подложка выбранного раздела переезжает под нужную вкладку.
-                AnimatedAlign(
-                  alignment: Alignment(-1 + index * 2 / 2, 0),
-                  duration: Motion.ms(420),
-                  curve: Motion.screen,
-                  child: FractionallySizedBox(
-                    widthFactor: 1 / 3,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(color: p.text.withValues(alpha: .09), borderRadius: BorderRadius.circular(27)),
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    tab(Ic.chats, 'Чаты', on: index == 0, onTap: () => onTab(0)),
-                    tab(Ic.user, 'Контакты', on: index == 1, onTap: () => onTab(1)),
-                    tab(Ic.gear, 'Настройки', onTap: () => Navigator.of(context).push(slideRoute(const SettingsScreen()))),
-                  ],
-                ),
-              ],
-            ),
-          ),
       ),
     );
   }

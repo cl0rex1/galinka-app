@@ -56,11 +56,12 @@ void main() {
     await t.scrollUntilVisible(find.text('Меньше анимации'), 200, scrollable: page);
     await t.tap(find.text('Меньше анимации'));
     await t.pump(); // тумблер переключается сразу, на следующем кадре
-    expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(t.widget<Switch>(find.descendant(of: find.ancestor(of: find.text('Меньше анимации'), matching: find.byType(Row)).first, matching: find.byType(Switch))).value, isTrue);
     expect(Prefs.i.reduceMotion, isTrue);
     expect(Motion.ms(400), const Duration(milliseconds: 1)); // анимации сразу на месте
     await t.pumpAndSettle();
     // Ползунок размера текста и плитки углов меняют и настройку, и превью сверху.
+    await t.scrollUntilVisible(find.byType(Slider), -200, scrollable: page);
     t.widget<Slider>(find.byType(Slider)).onChanged!(2);
     await t.pumpAndSettle();
     expect(Prefs.i.textSize, 17);

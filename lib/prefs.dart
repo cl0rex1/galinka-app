@@ -20,6 +20,10 @@ class Prefs extends ChangeNotifier {
     'bubble_round': 2, // индекс в [bubbleRadii]; «Круглые» — привычный вид переписки
     'chat_bg': 'none', // id из Wallpaper.ids
     'chat_bg_photo': '', // путь к копии снимка в папке приложения
+    'bar_labels': true, // подпись у выбранного раздела в нижнем меню
+    'bar_fill': 'accent', // accent | gradient | contrast
+    'bar_glass': true,
+    'bar_action': 'new', // new | search | none — круг справа от меню
     // Чаты
     'enter_sends': true,
     'haptics': true,
@@ -101,6 +105,10 @@ class Prefs extends ChangeNotifier {
   double get voiceSpeed => get('voice_speed');
   bool get fullSwipeDeletes => get<String>('full_swipe') == 'delete';
   String get myName => get('me_name');
+  bool get barLabels => get('bar_labels');
+  String get barFill => get('bar_fill');
+  bool get barGlass => get('bar_glass');
+  String get barAction => get('bar_action');
 }
 
 /// Вибрация с оглядкой на настройку «Вибрация» в «Чатах».
