@@ -7,6 +7,7 @@ import 'appearance.dart';
 import 'contacts.dart';
 import 'hotbar.dart';
 import 'conversation.dart';
+import 'empty.dart';
 import 'icons.dart';
 import 'prefs.dart';
 import 'search.dart';
@@ -201,7 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       Expanded(
                         child: Text(
                           'Чаты',
-                          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -.6, color: p.text),
+                          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text),
                         ),
                       ),
                       // Новый чат — в круге у меню; здесь карандаш, только если круг занят другим.
@@ -442,7 +443,8 @@ class _ChatRow extends StatelessWidget {
                                   if (c.status != null)
                                     TextSpan(
                                       text: c.status,
-                                      style: const TextStyle(fontStyle: FontStyle.italic),
+                                      // «печатает» — цветом акцента, «Черновик:» — основным цветом, без курсива.
+                                      style: TextStyle(color: c.status!.contains('печатает') ? p.acc : p.text, fontWeight: FontWeight.w500),
                                     ),
                                   if (c.status != null && c.last.isNotEmpty) const TextSpan(text: ' '),
                                   TextSpan(text: c.last),
@@ -691,7 +693,14 @@ class _ArchiveScreenState extends State<_ArchiveScreen> {
             ]),
             Expanded(
               child: chats.isEmpty
-                  ? Center(child: Text('В архиве пусто', style: TextStyle(fontSize: 14, color: p.text2)))
+                  ? Center(
+                      child: EmptyState(
+                        Figure.archive,
+                        'В архиве пусто',
+                        // Полный свайп влево архивирует, только если в настройках не выбрано «Удалить».
+                        sub: Prefs.i.fullSwipeDeletes ? 'Смахните чат влево и нажмите «В архив»' : 'Полностью смахните чат влево, и он окажется здесь',
+                      ),
+                    )
                   : ListView.builder(
                       itemCount: chats.length,
                       itemBuilder: (_, i) => _SwipeRow(

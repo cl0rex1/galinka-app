@@ -31,7 +31,7 @@ class Hotbar extends StatelessWidget {
         MorphHero.bar(
           tag: MorphHero.field,
           ghost: _Tabs(index: index, onTab: onTab, onSettings: onSettings, fade: false),
-          child: _Shell(child: _Tabs(index: index, onTab: onTab, onSettings: onSettings)),
+          child: BarShell(child: _Tabs(index: index, onTab: onTab, onSettings: onSettings)),
         ),
         if (a != null) ...[
           const SizedBox(width: 8),
@@ -46,7 +46,7 @@ class Hotbar extends StatelessWidget {
                 child: MorphHero.bar(
                   tag: MorphHero.action,
                   ghost: Icon24(a.icon, size: 22, color: p.text),
-                  child: _Shell(
+                  child: BarShell(
                     child: SizedBox.square(dimension: height, child: Center(child: Icon24(a.icon, size: 22, color: p.text))),
                   ),
                 ),
@@ -64,15 +64,17 @@ List<BoxShadow> barShadow(Palette p, [double k = 1]) => p.brightness == Brightne
     ? const []
     : [BoxShadow(color: Colors.black.withValues(alpha: .08 * k), blurRadius: 24, offset: const Offset(0, 8))];
 
-/// Подложка меню: стекло или плотная поверхность с тонкой линией по краю — по настройке.
-class _Shell extends StatelessWidget {
-  const _Shell({required this.child});
+/// Подложка меню и парящих частей панели чата: стекло или плотная поверхность с тонкой линией
+/// по краю — по настройке.
+class BarShell extends StatelessWidget {
+  const BarShell({super.key, required this.child, this.radius = Hotbar.height / 2});
 
   final Widget child;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, r = BorderRadius.circular(Hotbar.height / 2);
+    final p = context.pal, r = BorderRadius.circular(radius);
     return Prefs.i.barGlass
         ? DecoratedBox(decoration: BoxDecoration(borderRadius: r, boxShadow: barShadow(p)), child: Glass(radius: r, child: child))
         : DecoratedBox(
@@ -207,19 +209,20 @@ class MorphHero extends StatelessWidget {
       builder: (context, _) {
         final v = t.value, out = (1 - v * 2.5).clamp(0.0, 1.0), inn = ((v - .4) / .6).clamp(0.0, 1.0);
         final r = BorderRadius.circular(round ? lerpDouble(Hotbar.height / 2, 22, v)! : 999);
-        final under = round ? p.bubbleIn : p.acc;
+        // Поле ввода в той же подложке, что и меню, — меняется только форма; круг заливается акцентом.
+        final fill = round ? 0.0 : v;
         return Material(
           type: MaterialType.transparency,
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: r,
-              boxShadow: barShadow(p, 1 - v),
+              boxShadow: barShadow(p, round ? 1 : 1 - v),
             ),
             child: ClipRRect(
               borderRadius: r,
               child: Stack(fit: StackFit.expand, children: [
-                if (glass) Opacity(opacity: 1 - v, child: Glass(radius: r, child: const SizedBox.expand())),
-                DecoratedBox(decoration: BoxDecoration(color: glass ? under.withValues(alpha: v) : Color.lerp(p.surface, under, v))),
+                if (glass) Opacity(opacity: 1 - fill, child: Glass(radius: r, child: const SizedBox.expand())),
+                DecoratedBox(decoration: BoxDecoration(color: glass ? p.acc.withValues(alpha: fill) : Color.lerp(p.surface, p.acc, fill))),
                 if (out > 0)
                   Opacity(
                     opacity: out,

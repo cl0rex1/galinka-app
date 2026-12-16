@@ -10,6 +10,7 @@ import 'attach.dart';
 import 'emoji.dart';
 import 'home.dart';
 import 'hotbar.dart';
+import 'empty.dart';
 import 'icons.dart';
 import 'prefs.dart';
 import 'message_menu.dart';
@@ -556,7 +557,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     final status = c.status != null && c.status!.contains('печатает')
         ? Text(
             c.status!,
-            style: TextStyle(fontSize: 13, color: p.text2, fontStyle: FontStyle.italic),
+            style: TextStyle(fontSize: 13, color: p.acc),
           )
         : Text(
             c.group
@@ -587,16 +588,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   const Positioned.fill(child: ChatBackdrop()),
                   if (_msgs.isEmpty)
                     Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Avatar(c.initials, size: 72),
-                          const SizedBox(height: 14),
-                          Text('Здесь пока тихо', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
-                          const SizedBox(height: 4),
-                          Text('Напишите первое сообщение', style: TextStyle(fontSize: 14, color: p.text2)),
-                        ],
-                      ),
+                      child: const EmptyState(Figure.chat, 'Здесь пока тихо', sub: 'Напишите первое сообщение'),
                     ),
                   AnimatedList(
                 key: _list,
@@ -822,8 +814,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
               bottom: 0,
               child: Measured(
                 onHeight: (h) => h == _bottomH || !mounted ? null : setState(() => _bottomH = h),
-                child: Glass(
-                  rim: false,
+                // Панель выбора — во всю ширину на стекле; обычная панель парит: у каждой части своя подложка.
+                child: _BottomBack(
+                  picking: _picking,
                   child: SafeArea(
                     top: false,
                     child: _picking ? _PickBar(
@@ -832,10 +825,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
               onCopy: _copyPicked,
               onForward: () => _forward(_pickedInOrder),
             ) : Container(
-              padding: const EdgeInsets.fromLTRB(4, 8, 8, 10),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: p.line, width: .5)),
-              ),
+              padding: const EdgeInsets.only(top: 8),
               child: Column(
                 children: [
                   // Ответ: цитата над полем, крестик отменяет.
@@ -846,7 +836,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     child: _reply == null && _editing == null
                         ? const SizedBox(width: double.infinity)
                         : Padding(
-                            padding: const EdgeInsets.only(left: 12, bottom: 6),
+                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                            child: BarShell(
+                            radius: 18,
+                            child: Padding(
+                            padding: const EdgeInsets.only(left: 12),
                             child: Row(
                               children: [
                                 Icon24(_editing != null ? Ic.pen : Ic.reply, size: 20, color: p.acc),
@@ -864,16 +858,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               ],
                             ),
                           ),
+                          ),
+                          ),
                   ),
-                  Row(
+                  Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       // Состав ряда не меняется во время записи — иначе кнопка микрофона потеряет палец.
                       SizedBox(
-                        width: 48,
+                        width: 44,
+                        height: 44,
                         child: _rec || _binned != null
                             ? null
-                            : TapIcon(
+                            : BarShell(radius: 22, child: TapIcon(
                                 tooltip: 'Вложение',
                                 onPressed: () async {
                                   final a = await showAttach(context);
@@ -882,18 +881,23 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 },
                                 icon: Icon24(Ic.clip, color: p.text2),
                               ),
+                              ),
                       ),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: _rec
-                            ? RecordBar(
-                                seconds: _clock.elapsed.inSeconds,
-                                wave: _wave,
-                                locked: _locked,
-                                dragX: _drag.dx,
-                                onCancel: () => _recStop(send: false, bin: true),
+                            ? BarShell(
+                                radius: 22,
+                                child: RecordBar(
+                                  seconds: _clock.elapsed.inSeconds,
+                                  wave: _wave,
+                                  locked: _locked,
+                                  dragX: _drag.dx,
+                                  onCancel: () => _recStop(send: false, bin: true),
+                                ),
                               )
                             : _binned != null
-                                ? BinDrop(seconds: _binned!, onDone: () => setState(() => _binned = null))
+                                ? BarShell(radius: 22, child: BinDrop(seconds: _binned!, onDone: () => setState(() => _binned = null)))
                                 : MorphHero.chat(
                           tag: MorphHero.field,
                           ghost: Padding(
@@ -910,10 +914,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               SizedBox(width: 48, child: Center(child: Icon24(Ic.smile, color: p.text2))),
                             ]),
                           ),
+                          child: BarShell(
+                          radius: 22,
                           child: Container(
                           constraints: const BoxConstraints(minHeight: 44),
                           padding: const EdgeInsets.only(left: 16, right: 4),
-                          decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(22)),
                           child: Row(
                             children: [
                               Expanded(
@@ -948,6 +953,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                           ),
                         ),
                         ),
+                        ),
                       ),
                       const SizedBox(width: 6),
                       MorphHero.chat(
@@ -972,6 +978,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       ),
                     ],
                   ),
+                  ),
                   // Эмодзи встают на место клавиатуры: пока одна уезжает, другая занимает её высоту.
                   Builder(builder: (_) {
                     final mq = MediaQuery.of(context), inset = mq.viewInsets.bottom;
@@ -988,14 +995,15 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         height: area,
                         child: area == 0
                             ? null
-                            : ClipRect(
+                            // Под эмодзи плотный фон: панель стоит на месте клавиатуры, переписка под ней не видна.
+                            : ColoredBox(color: p.bg, child: ClipRect(
                                 child: OverflowBox(
                                   alignment: Alignment.topCenter,
                                   minHeight: h,
                                   maxHeight: h,
                                   child: EmojiPanel(recent: _recent, onPick: _insert, onBackspace: _backspace),
                                 ),
-                              ),
+                              )),
                       ),
                     );
                   }),
@@ -1011,6 +1019,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
     ),
     );
   }
+}
+
+/// Фон нижней панели: стекло во всю ширину только в режиме выбора, иначе части панели парят сами.
+class _BottomBack extends StatelessWidget {
+  const _BottomBack({required this.picking, required this.child});
+  final bool picking;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => picking ? Glass(rim: false, child: child) : child;
 }
 
 /// Кружок выбора у сообщения: пустой или залитый с галочкой.

@@ -13,7 +13,7 @@ import 'theme.dart';
 /// Кнопка чуть проседает под пальцем и пружинит обратно. Нажатие ловит сам ребёнок (InkWell, TextButton):
 /// Listener в споре жестов не участвует. С «Уменьшить движение» не проседает.
 class Press extends StatefulWidget {
-  const Press({super.key, required this.child, this.scale = .95});
+  const Press({super.key, required this.child, this.scale = .96});
 
   final Widget child;
   final double scale;
@@ -53,7 +53,7 @@ class TapIcon extends StatelessWidget {
   final Widget icon;
 
   @override
-  Widget build(BuildContext context) => Press(scale: .86, child: IconButton(tooltip: tooltip, onPressed: onPressed, icon: icon));
+  Widget build(BuildContext context) => Press(scale: .92, child: IconButton(tooltip: tooltip, onPressed: onPressed, icon: icon));
 }
 
 /// Кнопка-капсула. Material берётся только ради фокуса с клавиатуры и семантики, вид наш.

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import 'appearance.dart';
+import 'empty.dart';
 import 'icons.dart';
 import 'widgets.dart';
 
@@ -18,8 +19,8 @@ Future<void> showMicAccess(BuildContext context) {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (!android) ...[const _ToggleHint(), const SizedBox(height: 22)],
-          Text('Включите микрофон', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.3, color: p.text)),
+          if (android) ...[const Hairline(Figure.mic, size: 88), const SizedBox(height: 16)] else ...[const _ToggleHint(), const SizedBox(height: 22)],
+          Text('Включите микрофон', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -.3, color: p.text)),
           const SizedBox(height: 6),
           Text(
             android
