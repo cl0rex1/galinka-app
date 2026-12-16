@@ -29,7 +29,7 @@ class Hotbar extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         MorphHero.bar(
           tag: MorphHero.field,
-          ghost: _Tabs(index: index, onTab: onTab, fade: false),
+          ghost: _Tabs(index: index, onTab: onTab),
           child: BarShell(child: _Tabs(index: index, onTab: onTab)),
         ),
         if (a != null) ...[
@@ -103,13 +103,10 @@ Color _turn(Color c, double deg) {
 }
 
 class _Tabs extends StatelessWidget {
-  const _Tabs({required this.index, required this.onTab, this.fade = true});
+  const _Tabs({required this.index, required this.onTab});
 
   final int index;
   final ValueChanged<int> onTab;
-
-  /// Подпись проявляется при смене раздела; в полёте перетекания — сразу на месте.
-  final bool fade;
 
   static const _pad = 6.0, _dot = Hotbar.height - 2 * _pad;
 
@@ -130,7 +127,10 @@ class _Tabs extends StatelessWidget {
     final left = widths.take(index).fold(0.0, (a, b) => a + b);
     return Padding(
       padding: const EdgeInsets.all(_pad),
-      child: SizedBox(
+      // Ширина всей капсулы тоже едет: подписи разной длины, и без этого меню дёргается при смене раздела.
+      child: AnimatedContainer(
+        duration: dur,
+        curve: Motion.screen,
         height: _dot,
         width: widths.fold<double>(0, (a, b) => a + b),
         child: Stack(children: [
@@ -163,22 +163,23 @@ class _Tabs extends StatelessWidget {
                       curve: Motion.screen,
                       width: widths[i],
                       height: _dot,
+                      // Содержимое прижато влево и обрезается справа: подпись уходящего раздела гаснет,
+                      // пока он сжимается, а не пропадает в первый же кадр.
+                      padding: EdgeInsets.only(left: i == index && labels ? 14 : (_dot - 22) / 2),
                       child: ClipRect(
                         child: OverflowBox(
                           maxWidth: double.infinity,
+                          alignment: Alignment.centerLeft,
                           child: TweenAnimationBuilder<Color?>(
                             tween: ColorTween(end: i == index ? f.fg : p.text2),
                             duration: Motion.short,
                             builder: (_, c, _) => Row(mainAxisSize: MainAxisSize.min, children: [
                               Icon24(icon, size: 22, color: c, stroke: i == index ? 2 : 1.8),
-                              if (i == index && labels)
-                                TweenAnimationBuilder<double>(
-                                  key: ValueKey(index),
-                                  tween: Tween(begin: fade ? 0 : 1, end: 1),
-                                  duration: dur,
-                                  // Подпись проявляется, когда таблетка почти доехала: иначе она торчит за её краем.
-                                  curve: const Interval(.45, 1, curve: Curves.easeOut),
-                                  builder: (_, v, child) => Opacity(opacity: v, child: child),
+                              if (labels)
+                                AnimatedOpacity(
+                                  opacity: i == index ? 1 : 0,
+                                  duration: i == index ? dur : Motion.ms(90),
+                                  curve: i == index ? const Interval(.45, 1, curve: Curves.easeOut) : Curves.easeOut,
                                   child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(label, style: style.copyWith(color: c))),
                                 ),
                             ]),
