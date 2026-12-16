@@ -188,20 +188,10 @@ class _HomeScreenState extends State<HomeScreen> {
         bottom: false,
         child: Stack(
           children: [
-            // Новый раздел проявляется поверх старого, а старый до конца остаётся непрозрачным:
-            // при обычном перекрёстном затухании оба на полпути полупрозрачны, и экран мигает.
-            AnimatedSwitcher(
-              duration: Motion.short,
-              switchInCurve: Curves.easeOut,
-              transitionBuilder: (c, a) => c.key == ValueKey(_tab)
-                  ? FadeTransition(
-                      opacity: a,
-                      child: SlideTransition(position: Tween(begin: const Offset(0, .015), end: Offset.zero).animate(a), child: c),
-                    )
-                  : c,
-              child: ColoredBox(
+            // Раздел меняется сразу, как в Telegram и iOS: движется только «таблетка» в меню.
+            // Затухание давало то мигание пустым фоном, то наложение двух списков.
+            KeyedSubtree(
                 key: ValueKey(_tab),
-                color: p.bg,
                 child: _tab == 2
                   ? const SettingsScreen(tab: true)
                   : _tab == 1
@@ -260,7 +250,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
-              ),
             ),
             Positioned(
               left: 16,
