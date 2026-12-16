@@ -216,12 +216,15 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
         Semantics(
           button: true,
           label: _on ? 'Пауза' : 'Слушать',
+          // Круг 42, а палец ловится на 50 × 48: поля сверху, снизу и промежуток справа тоже нажимаются.
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: _toggle,
-            child: Container(
-              width: 40,
-              height: 40,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 3, bottom: 3, right: 8),
+              child: Container(
+              width: 42,
+              height: 42,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
               child: AnimatedSwitcher(
@@ -230,19 +233,23 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
                 child: Icon24(_on ? Ic.pause : Ic.play, key: ValueKey(_on), size: 20, color: onFg, stroke: 2.2),
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          GestureDetector(
-            onTapDown: (d) => _seek((d.localPosition.dx / width).clamp(0.0, 1.0)),
-            onHorizontalDragUpdate: (d) => _seek((d.localPosition.dx / width).clamp(0.0, 1.0)),
-            child: CustomPaint(
-              size: Size(width, 26),
-              painter: WavePainter(widget.wave, progress: _c.value, played: fg, rest: rest),
             ),
           ),
-          const SizedBox(height: 2),
+        ),
+        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // Полоска 26 в высоту, а перемотка ловит палец на 40: поля сверху и снизу тоже её.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => _seek((d.localPosition.dx / width).clamp(0.0, 1.0)),
+            onHorizontalDragUpdate: (d) => _seek((d.localPosition.dx / width).clamp(0.0, 1.0)),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 7, bottom: 5),
+              child: CustomPaint(
+                size: Size(width, 26),
+                painter: WavePainter(widget.wave, progress: _c.value, played: fg, rest: rest),
+              ),
+            ),
+          ),
           Row(mainAxisSize: MainAxisSize.min, children: [
             Text(
               formatSeconds(_on || _c.value > 0 ? (widget.seconds * _c.value).floor() : widget.seconds),
