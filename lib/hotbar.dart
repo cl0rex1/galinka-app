@@ -12,11 +12,10 @@ import 'widgets.dart';
 /// раскрывается под подпись; рядом отдельный круг действия. При открытии чата капсула перетекает
 /// в поле ввода, круг — в кнопку микрофона (см. [MorphHero]).
 class Hotbar extends StatelessWidget {
-  const Hotbar({super.key, required this.index, required this.onTab, required this.onSettings, this.action});
+  const Hotbar({super.key, required this.index, required this.onTab, this.action});
 
   final int index;
   final ValueChanged<int> onTab;
-  final VoidCallback onSettings;
 
   /// Круг справа: иконка, подпись для чтения с экрана, нажатие. Нет — только капсула.
   final ({String icon, String label, VoidCallback onTap})? action;
@@ -30,8 +29,8 @@ class Hotbar extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         MorphHero.bar(
           tag: MorphHero.field,
-          ghost: _Tabs(index: index, onTab: onTab, onSettings: onSettings, fade: false),
-          child: BarShell(child: _Tabs(index: index, onTab: onTab, onSettings: onSettings)),
+          ghost: _Tabs(index: index, onTab: onTab, fade: false),
+          child: BarShell(child: _Tabs(index: index, onTab: onTab)),
         ),
         if (a != null) ...[
           const SizedBox(width: 8),
@@ -104,11 +103,10 @@ Color _turn(Color c, double deg) {
 }
 
 class _Tabs extends StatelessWidget {
-  const _Tabs({required this.index, required this.onTab, required this.onSettings, this.fade = true});
+  const _Tabs({required this.index, required this.onTab, this.fade = true});
 
   final int index;
   final ValueChanged<int> onTab;
-  final VoidCallback onSettings;
 
   /// Подпись проявляется при смене раздела; в полёте перетекания — сразу на месте.
   final bool fade;
@@ -133,7 +131,7 @@ class _Tabs extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: () {
                 Haptic.selectionClick();
-                i == 2 ? onSettings() : onTab(i);
+                onTab(i);
               },
               child: Press(
                 scale: .94,

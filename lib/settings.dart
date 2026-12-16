@@ -27,7 +27,10 @@ const _autoload = {'all': 'Всегда', 'wifi': 'Только по Wi-Fi', 'ne
 
 /// Настройки: карточка профиля, разделы списком, «Выйти». Каждый раздел — свой экран.
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.tab = false});
+
+  /// Раздел нижнего меню: крупный заголовок без «Назад», снизу место под меню.
+  final bool tab;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +40,7 @@ class SettingsScreen extends StatelessWidget {
       listenable: s,
       builder: (context, _) => _Page(
         title: 'Настройки',
+        tab: tab,
         children: [
           const _ProfileCard(),
           _Card([
@@ -1050,9 +1054,10 @@ class _AccountPageState extends State<_AccountPage> {
 
 /// Экран раздела: «Назад», заголовок, список карточек.
 class _Page extends StatelessWidget {
-  const _Page({required this.title, required this.children, this.top});
+  const _Page({required this.title, required this.children, this.top, this.tab = false});
 
   final String title;
+  final bool tab;
   final List<Widget> children;
 
   /// Закреплено под заголовком и не прокручивается: превью в «Оформлении».
@@ -1065,17 +1070,29 @@ class _Page extends StatelessWidget {
       body: SafeArea(
         bottom: false,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-            child: Row(children: [
-              TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
-              Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text))),
-            ]),
-          ),
+          // В разделе меню заголовок как у «Чатов» и «Контактов», на вложенном экране — с «Назад».
+          tab
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+                  child: SizedBox(
+                    height: 48,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(title, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text)),
+                    ),
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+                  child: Row(children: [
+                    TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
+                    Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text))),
+                  ]),
+                ),
           ?top,
           Expanded(
             child: ListView(
-              padding: EdgeInsets.only(top: 4, bottom: 32 + MediaQuery.paddingOf(context).bottom),
+              padding: EdgeInsets.only(top: 4, bottom: tab ? 110 : 32 + MediaQuery.paddingOf(context).bottom),
               children: children,
             ),
           ),
@@ -1122,7 +1139,7 @@ class _Tap extends StatelessWidget {
       );
 }
 
-/// Иконка раздела в мягком квадрате цвета акцента.
+/// Иконка раздела: просто линия цвета второстепенного текста, без плашки; «Выйти» — красная.
 class _Badge extends StatelessWidget {
   const _Badge(this.icon, {this.red = false});
 
@@ -1131,14 +1148,7 @@ class _Badge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = red ? danger : context.pal.acc;
-    return Container(
-      width: 32,
-      height: 32,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: c.withValues(alpha: .14), borderRadius: BorderRadius.circular(9)),
-      child: Icon24(icon, size: 19, color: c),
-    );
+    return SizedBox.square(dimension: 28, child: Center(child: Icon24(icon, size: 22, color: red ? danger : context.pal.text2)));
   }
 }
 

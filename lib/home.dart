@@ -190,7 +190,9 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             AnimatedSwitcher(
               duration: Motion.ms(220),
-              child: _tab == 1
+              child: _tab == 2
+                  ? const SettingsScreen(tab: true)
+                  : _tab == 1
                   ? ContactsView(onOpen: _open, onNewGroup: () => showNewChat(context, onOpen: _open, group: true))
                   : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -256,7 +258,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 builder: (context, _) => Hotbar(
                   index: _tab,
                   onTab: (i) => setState(() => _tab = i),
-                  onSettings: () => Navigator.of(context).push(slideRoute(const SettingsScreen())),
                   action: switch (Prefs.i.barAction) {
                     'new' => (icon: Ic.pen, label: 'Новый чат', onTap: () => showNewChat(context, onOpen: _open)),
                     'search' => (
