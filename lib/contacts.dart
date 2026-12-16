@@ -161,7 +161,7 @@ class ContactsView extends StatelessWidget {
             height: 48,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text('Контакты', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: -.6, color: p.text)),
+              child: Text('Контакты', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text)),
             ),
           ),
         ),

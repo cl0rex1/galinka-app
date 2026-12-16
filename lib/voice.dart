@@ -260,7 +260,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
                         label: 'Скорость ${_label(_speed)}',
                         excludeSemantics: true,
                         child: Press(
-                          scale: .88,
+                          scale: .94,
                           child: GestureDetector(
                             onTap: _nextSpeed,
                             child: Container(
@@ -364,7 +364,7 @@ class MicButton extends StatelessWidget {
           TweenAnimationBuilder<Offset>(
             tween: Tween(begin: Offset.zero, end: Offset(lift.dx.clamp(-cancelAt, 0), lift.dy.clamp(-lockAt, 0))),
             duration: lift == Offset.zero ? Motion.ms(420) : Duration.zero,
-            curve: Motion.pop,
+            curve: Motion.spring,
             builder: (_, o, child) => Transform.translate(offset: o, child: child),
             child: Stack(
               clipBehavior: Clip.none,
@@ -380,7 +380,7 @@ class MicButton extends StatelessWidget {
                     child: AnimatedScale(
                       scale: recording ? 1 : .3,
                       duration: Motion.ms(420),
-                      curve: Motion.pop,
+                      curve: Motion.spring,
                       child: AnimatedOpacity(
                         opacity: recording ? 1 : 0,
                         duration: Motion.ms(260),
@@ -394,7 +394,7 @@ class MicButton extends StatelessWidget {
                   child: AnimatedScale(
               scale: recording && !locked ? 1.55 : 1,
               duration: Motion.ms(260),
-              curve: Motion.pop,
+              curve: Motion.spring,
               // Свечение дышит вместе с громкостью — как светящийся стеклянный блок.
               child: AnimatedContainer(
                 duration: Motion.ms(120),
@@ -406,7 +406,7 @@ class MicButton extends StatelessWidget {
                 child: AnimatedSwitcher(
                   duration: Motion.ms(300),
                   reverseDuration: Motion.ms(140),
-                  switchInCurve: Motion.pop,
+                  switchInCurve: Motion.spring,
                   switchOutCurve: Curves.easeIn,
                   transitionBuilder: (c, a) => RotationTransition(
                     turns: Tween(begin: -.2, end: 0.0).animate(a),
@@ -478,7 +478,7 @@ class _LockPillState extends State<_LockPill> with TickerProviderStateMixin {
       animation: Listenable.merge([_in, _hint, _lock]),
       builder: (_, _) {
         final l = _lock.value, up = widget.locked ? 1.0 : widget.up;
-        final show = Motion.pop.transform(_in.value);
+        final show = Motion.spring.transform(_in.value);
         final snap = _seg(l, 0, .22, Curves.easeOutBack); // дужка защёлкивается
         final bump = math.sin(math.pi * _seg(l, .05, .4)); // плашка подпрыгивает
         final fly = _seg(l, .45, 1, Curves.easeInCubic); // и улетает

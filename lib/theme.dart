@@ -15,7 +15,11 @@ abstract final class Motion {
 
   /// Сдвиг экрана: мягче [screen] на старте, чтобы первый кадр не прыгал на четверть ширины.
   static const slide = Cubic(.3, .7, .1, 1);
-  static const pop = Cubic(.34, 1.35, .64, 1);
+  /// Появление: быстрый старт и мягкая посадка без перелёта.
+  static const pop = Cubic(.22, 1, .36, 1);
+
+  /// Пружина с перелётом — только для микрофона и замка записи: там она объясняет жест.
+  static const spring = Cubic(.34, 1.35, .64, 1);
   static const fly = Cubic(.55, 0, .25, 1);
   static const dive = Cubic(.7, 0, .84, 0);
 

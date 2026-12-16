@@ -5,6 +5,7 @@ import 'attach.dart';
 import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
+import 'empty.dart';
 import 'icons.dart';
 import 'prefs.dart';
 import 'theme.dart';
@@ -92,14 +93,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ]),
         );
 
-    Widget empty(String s) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 40),
-          child: Center(child: Text(s, style: TextStyle(fontSize: 14, color: p.text2))),
+    Widget empty(Figure f, String s) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32),
+          child: Center(child: EmptyState(f, s, size: 72)),
         );
 
     final media = switch (_tab) {
       0 => photos.isEmpty
-          ? empty('Пока нет фото')
+          ? empty(Figure.photo, 'Пока нет фото')
           : GridView.count(
               crossAxisCount: 3,
               mainAxisSpacing: 2,
@@ -110,12 +111,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [for (var i = 0; i < photos.length; i++) PhotoTile(photos, i, radius: 6)],
             ),
       1 => files.isEmpty
-          ? empty('Пока нет файлов')
+          ? empty(Figure.file, 'Пока нет файлов')
           : Column(children: [
               for (final m in files) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), child: Align(alignment: Alignment.centerLeft, child: FileBody(m.file!, out: false))),
             ]),
       _ => voices.isEmpty
-          ? empty('Пока нет голосовых')
+          ? empty(Figure.voice, 'Пока нет голосовых')
           : Column(children: [
               for (final m in voices)
                 Padding(
@@ -138,7 +139,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          Text(c.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -.4, color: p.text)),
+          Text(c.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: -.4, color: p.text)),
           const SizedBox(height: 4),
           Text(
             c.saved ? 'заметки для себя' : c.group ? participants(c.members) : c.online ? 'в сети' : 'был(а) недавно',

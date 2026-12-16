@@ -6,6 +6,7 @@ import 'appearance.dart';
 import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
+import 'empty.dart';
 import 'icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -244,16 +245,10 @@ class _SearchScreenState extends State<SearchScreen> {
                   : count == 0
                       ? Center(
                           key: const ValueKey('none'),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 32),
-                            child: Column(mainAxisSize: MainAxisSize.min, children: [
-                              Icon24(Ic.search, size: 40, color: p.line2, stroke: 1.4),
-                              const SizedBox(height: 12),
-                              Text('Ничего не нашлось', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
-                              const SizedBox(height: 4),
-                              Text(inChat ? 'В этом чате таких слов нет. Попробуйте другое слово' : 'Ищем по чатам, людям и тексту сообщений. Попробуйте другое слово',
-                                  textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: p.text2)),
-                            ]),
+                          child: EmptyState(
+                            Figure.search,
+                            'Ничего не нашлось',
+                            sub: inChat ? 'В этом чате таких слов нет. Попробуйте другое слово' : 'Ищем по чатам, людям и тексту сообщений. Попробуйте другое слово',
                           ),
                         )
                       : ListView(

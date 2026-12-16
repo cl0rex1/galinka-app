@@ -344,7 +344,7 @@ class _ThemeCard extends StatelessWidget {
       label: 'Тема: $label',
       excludeSemantics: true,
       child: Press(
-        scale: .95,
+        scale: .96,
         child: GestureDetector(
           onTapUp: (d) => onTap(d.globalPosition),
           child: Column(children: [
@@ -476,7 +476,7 @@ class _CornerTiles extends StatelessWidget {
                 label: 'Углы: ${_names[i]}',
                 excludeSemantics: true,
                 child: Press(
-                  scale: .95,
+                  scale: .96,
                   child: GestureDetector(
                     onTap: () {
                       if (on) return;
@@ -551,7 +551,7 @@ class _WallpaperTiles extends StatelessWidget {
               label: 'Фон: ${Wallpaper.names[id]}',
               excludeSemantics: true,
               child: Press(
-                scale: .95,
+                scale: .96,
                 child: GestureDetector(
                   onTap: () {
                     Haptic.selectionClick();
