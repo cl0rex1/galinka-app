@@ -9,6 +9,7 @@ import 'appearance.dart';
 import 'attach.dart';
 import 'emoji.dart';
 import 'home.dart';
+import 'hotbar.dart';
 import 'icons.dart';
 import 'prefs.dart';
 import 'message_menu.dart';
@@ -893,7 +894,23 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               )
                             : _binned != null
                                 ? BinDrop(seconds: _binned!, onDone: () => setState(() => _binned = null))
-                                : Container(
+                                : MorphHero.chat(
+                          tag: MorphHero.field,
+                          ghost: Padding(
+                            padding: const EdgeInsets.only(left: 16, right: 4),
+                            child: Row(children: [
+                              Expanded(
+                                child: Text(
+                                  _input.text.isEmpty ? 'Сообщение' : _input.text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 15, color: _input.text.isEmpty ? p.text2 : p.text),
+                                ),
+                              ),
+                              SizedBox(width: 48, child: Center(child: Icon24(Ic.smile, color: p.text2))),
+                            ]),
+                          ),
+                          child: Container(
                           constraints: const BoxConstraints(minHeight: 44),
                           padding: const EdgeInsets.only(left: 16, right: 4),
                           decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(22)),
@@ -930,9 +947,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                             ],
                           ),
                         ),
+                        ),
                       ),
                       const SizedBox(width: 6),
-                      MicButton(
+                      MorphHero.chat(
+                        tag: MorphHero.action,
+                        ghost: Center(child: Icon24(_input.text.trim().isNotEmpty ? Ic.send : Ic.mic, color: p.onAcc)),
+                        child: MicButton(
                         hasText: _input.text.trim().isNotEmpty,
                         recording: _rec,
                         locked: _locked,
@@ -947,6 +968,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         onEnd: () {
                           if (!_locked) _recStop(send: true);
                         },
+                      ),
                       ),
                     ],
                   ),

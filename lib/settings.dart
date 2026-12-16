@@ -176,6 +176,13 @@ class _AppearancePage extends StatelessWidget {
           _Toggle('Меньше анимации', 'reduce_motion',
               sub: system ? 'Уже включено в системе: «Уменьшение движения»' : 'Экраны и уведомления появляются без полёта, корзина и замок не анимируются'),
         ]),
+        const _Caption('Нижнее меню'),
+        _Card([
+          const _Toggle('Подпись раздела', 'bar_labels', sub: 'Название рядом с иконкой выбранного раздела'),
+          _Choice('Выбранный раздел', 'bar_fill', const {'accent': 'Цвет акцента', 'gradient': 'Градиент', 'contrast': 'Контраст'}),
+          const _Toggle('Стекло', 'bar_glass', sub: 'Список просвечивает сквозь меню'),
+          _Choice('Круглая кнопка', 'bar_action', const {'new': 'Новый чат', 'search': 'Поиск', 'none': 'Без кнопки'}),
+        ]),
       ],
     );
   }
