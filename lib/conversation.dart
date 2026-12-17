@@ -554,8 +554,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Msg? _at(int fromNewest) => fromNewest >= 0 && fromNewest < _msgs.length ? _msgs[_msgs.length - 1 - fromNewest] : null;
 
   /// Профиль собеседника; «Поиск» в нём возвращает сюда и открывает поиск по чату.
-  Future<void> _profile(Offset at) async {
-    final pick = await Navigator.of(context).push<String>(revealRoute(ProfileScreen(chat: widget.chat, messages: _msgs), at));
+  Future<void> _profile() async {
+    final pick = await Navigator.of(context).push<String>(growRoute(ProfileScreen(chat: widget.chat, messages: _msgs)));
     if (pick == 'search' && mounted) _search();
   }
 
@@ -690,125 +690,130 @@ class _ConversationScreenState extends State<ConversationScreen> {
             ],
               ),
             ),
-            // Шапка и поле ввода — стекло поверх ленты; лента оставляет под ними место по их высоте.
+            // Шапка парит над лентой, как поле ввода внизу: у «Назад», имени и аватара своё стекло,
+            // а лента уходит под них. В режиме выбора — сплошная полоса, как панель выбора снизу.
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               child: Measured(
                 onHeight: (h) => h == _topH || !mounted ? null : setState(() => _topH = h),
-                child: Glass(
-                  rim: false,
-                  child: Padding(
-                    padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-            // Шапка
-            Container(
-              height: 60,
-              padding: const EdgeInsets.only(left: 4, right: 4),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: p.line, width: .5)),
-              ),
-              child: _picking
-                  ? Row(children: [
-                      TapIcon(tooltip: 'Отменить выбор', onPressed: () => setState(_picked.clear), icon: Icon24(Ic.close, color: p.text)),
-                      const SizedBox(width: 4),
-                      Text('Выбрано: ${_picked.length}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
-                    ])
-                  // Как в Telegram на iOS: «Назад» слева, имя по центру, аватар справа.
-                  // Имя не прилегает к «Назад» — промахнуться и уйти из чата вместо профиля трудно.
-                  : Row(
-                children: [
-                  TapIcon(
-                    tooltip: 'Назад',
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    icon: Icon24(Ic.back, color: p.text),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Semantics(
-                      button: true,
-                      label: 'Профиль',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapUp: (d) => _profile(d.globalPosition),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
-                            if (!c.saved) status,
-                          ],
+                child: _picking
+                    ? Glass(
+                        rim: false,
+                        child: Container(
+                          height: 60 + MediaQuery.paddingOf(context).top,
+                          padding: EdgeInsets.only(left: 4, right: 4, top: MediaQuery.paddingOf(context).top),
+                          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.line, width: .5))),
+                          child: Row(children: [
+                            TapIcon(tooltip: 'Отменить выбор', onPressed: () => setState(_picked.clear), icon: Icon24(Ic.close, color: p.text)),
+                            const SizedBox(width: 4),
+                            Text('Выбрано: ${_picked.length}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
+                          ]),
                         ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Semantics(
-                    button: true,
-                    label: 'Профиль',
-                    excludeSemantics: true,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: (d) => _profile(d.globalPosition),
-                      child: Press(
-                        child: SizedBox.square(
-                          dimension: 52,
-                          child: Center(child: Hero(tag: 'avatar-${c.name}', child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null)))),
+                      )
+                    : DecoratedBox(
+                        // Лёгкая тень сверху: под шапкой текст ленты не спорит с именем.
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [p.bg.withValues(alpha: .7), p.bg.withValues(alpha: 0)],
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            AnimatedSize(
-              duration: Motion.medium,
-              curve: Motion.screen,
-              alignment: Alignment.topCenter,
-              child: _pin == null
-                  ? const SizedBox(width: double.infinity)
-                  : Container(
-                height: 48,
-                padding: const EdgeInsets.only(left: 16, right: 4),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: p.line, width: .5)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 2,
-                      height: 28,
-                      decoration: BoxDecoration(color: p.acc, borderRadius: BorderRadius.circular(1)),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            const TextSpan(
-                              text: 'Закреплено: ',
-                              style: TextStyle(fontWeight: FontWeight.w600),
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(8, MediaQuery.paddingOf(context).top + 6, 8, 10),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            // Как в Telegram на iOS 26: «Назад» слева, имя по центру, аватар справа.
+                            Row(children: [
+                              BarShell(
+                                radius: 24,
+                                child: TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Center(
+                                  child: Semantics(
+                                    button: true,
+                                    label: 'Профиль',
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _profile,
+                                      child: Press(
+                                        child: BarShell(
+                                          radius: 24,
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(minHeight: 48, minWidth: 120),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                                              child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                                                Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, height: 1.25, color: p.text)),
+                                                if (!c.saved) DefaultTextStyle.merge(style: const TextStyle(fontSize: 12, height: 1.25), child: status),
+                                              ]),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Semantics(
+                                button: true,
+                                label: 'Профиль',
+                                excludeSemantics: true,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _profile,
+                                  child: Press(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: barShadow(p)),
+                                      child: Hero(
+                                        tag: 'avatar-${c.name}',
+                                        child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: 48, icon: c.saved ? Ic.bookmark : null)),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ]),
+                            AnimatedSize(
+                              duration: Motion.medium,
+                              curve: Motion.screen,
+                              alignment: Alignment.topCenter,
+                              child: _pin == null
+                                  ? const SizedBox(width: double.infinity)
+                                  : Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: BarShell(
+                                        radius: 18,
+                                        child: SizedBox(
+                                          height: 48,
+                                          child: Row(children: [
+                                            const SizedBox(width: 14),
+                                            Container(width: 2, height: 26, decoration: BoxDecoration(color: p.acc, borderRadius: BorderRadius.circular(1))),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text.rich(
+                                                TextSpan(children: [
+                                                  const TextSpan(text: 'Закреплено: ', style: TextStyle(fontWeight: FontWeight.w600)),
+                                                  TextSpan(text: _pin),
+                                                ]),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(fontSize: 14, color: p.text2),
+                                              ),
+                                            ),
+                                            TapIcon(tooltip: 'Открепить', onPressed: () => setState(() => _pin = null), icon: Icon24(Ic.close, size: 20, color: p.text2)),
+                                          ]),
+                                        ),
+                                      ),
+                                    ),
                             ),
-                            TextSpan(text: _pin),
-                          ],
+                          ]),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14, color: p.text2),
                       ),
-                    ),
-                    TapIcon(
-                      tooltip: 'Открепить',
-                      onPressed: () => setState(() => _pin = null),
-                      icon: Icon24(Ic.close, size: 20, color: p.text2),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-                    ]),
-                  ),
-                ),
               ),
             ),
             Positioned(
@@ -900,7 +905,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                 ),
                               )
                             : _binned != null
-                                ? BarShell(radius: 24, child: BinDrop(seconds: _binned!, onDone: () => setState(() => _binned = null)))
+                                // Подложка отдельно: стекло обрезает по своим краям, а микрофон взлетает над полем.
+                                ? Stack(clipBehavior: Clip.none, children: [
+                                    const Positioned.fill(child: BarShell(radius: 24, child: SizedBox.expand())),
+                                    BinDrop(seconds: _binned!, onDone: () => setState(() => _binned = null)),
+                                  ])
                                 : MorphHero.chat(
                           tag: MorphHero.field,
                           ghost: Padding(

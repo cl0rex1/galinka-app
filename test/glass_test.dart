@@ -17,8 +17,8 @@ void main() {
     final a = await Appearance.load();
     await t.pumpWidget(AppearanceHost(appearance: a, builder: (_, p) => MaterialApp(home: ConversationScreen(chat: demoChats[1]))));
     await t.pump(const Duration(seconds: 1));
-    // Шапка, а внизу парящие скрепка и поле ввода — у каждой своё стекло.
-    expect(find.byType(Glass), findsNWidgets(3));
+    // Вверху парят «Назад», имя и закреп, внизу скрепка и поле ввода — у каждой части своё стекло.
+    expect(find.byType(Glass), findsNWidgets(5));
     // Лента оставляет место под шапкой и полем: последнее сообщение не прячется под стеклом.
     final input = t.getRect(find.byType(TextField));
     final last = t.getRect(find.textContaining('угли', findRichText: true).first);

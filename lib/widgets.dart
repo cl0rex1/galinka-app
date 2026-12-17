@@ -122,6 +122,25 @@ Route<T> arriveRoute<T>(Widget page, {bool reduce = false}) => PageRouteBuilder<
 
 /// Экран заливается кругом из точки нажатия — как смена темы. Назад круг стягивается в ту же точку.
 /// Тяжёлого нет: каждый кадр только обрезка по кругу, без размытия и сдвига всего экрана.
+/// Профиль вырастает из шапки чата: экран проявляется и чуть подрастает от верхнего края,
+/// пока аватар перелетает на своё место. Назад — быстрее и тем же путём.
+Route<T> growRoute<T>(Widget page) => PageRouteBuilder<T>(
+      transitionDuration: Motion.ms(340),
+      reverseTransitionDuration: Motion.medium,
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (context, a, _, child) {
+        final c = CurvedAnimation(parent: a, curve: Curves.easeOutQuart, reverseCurve: Curves.easeInCubic);
+        return FadeTransition(
+          opacity: CurvedAnimation(parent: a, curve: const Interval(0, .55, curve: Curves.easeOut)),
+          child: ScaleTransition(
+            scale: Tween(begin: .92, end: 1.0).animate(c),
+            alignment: Alignment.topCenter,
+            child: child,
+          ),
+        );
+      },
+    );
+
 Route<T> revealRoute<T>(Widget page, Offset from) => PageRouteBuilder<T>(
       transitionDuration: Motion.ms(300),
       reverseTransitionDuration: Motion.short,
