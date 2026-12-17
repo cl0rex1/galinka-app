@@ -5,6 +5,7 @@ import 'attach.dart';
 import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
+import 'hotbar.dart';
 import 'empty.dart';
 import 'icons.dart';
 import 'prefs.dart';
@@ -141,21 +142,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       body: SafeArea(
         child: Stack(children: [
-        ListView(controller: _scroll, padding: const EdgeInsets.only(top: 48, bottom: 32), children: [
+        // Пружинит у краёв: потянуть вниз — аватар подрастает, как в Telegram.
+        ListView(controller: _scroll, physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()), padding: const EdgeInsets.only(top: 60, bottom: 32), children: [
           Center(
             child: AnimatedBuilder(
               animation: _scroll,
               builder: (_, child) {
-                final t = gone();
+                final t = gone(), pull = _scroll.hasClients ? (-_scroll.offset).clamp(0.0, 200.0) : 0.0;
                 return Opacity(
                   opacity: (1 - t * 1.4).clamp(0.0, 1.0),
-                  child: Transform.scale(scale: 1 - .35 * t, alignment: Alignment.bottomCenter, child: child),
+                  child: Transform.scale(scale: 1 - .35 * t + pull / 260, alignment: Alignment.bottomCenter, child: child),
                 );
               },
               child: Hero(
                 tag: 'avatar-${c.name}',
                 // Material — чтобы буквы в полёте не теряли стиль текста (жёлтое подчёркивание Flutter).
-                child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: 104, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
+                child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: 112, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
               ),
             ),
           ),
@@ -217,13 +219,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           builder: (_, _) {
             final t = gone(), on = ((t - .7) / .3).clamp(0.0, 1.0);
             return Container(
-              height: 48,
+              height: 60,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               decoration: BoxDecoration(
                 color: p.bg.withValues(alpha: on),
                 border: Border(bottom: BorderSide(color: p.line.withValues(alpha: on), width: .5)),
               ),
               child: Row(children: [
-                TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
+                // То же стеклянное «Назад», что в шапке чата: кнопка не переезжает при переходе.
+                BarShell(radius: 24, child: TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text))),
                 Expanded(
                   child: Opacity(
                     opacity: on,
