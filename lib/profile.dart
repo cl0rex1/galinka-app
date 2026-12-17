@@ -13,6 +13,34 @@ import 'viewer.dart';
 import 'voice.dart';
 import 'widgets.dart';
 
+/// Имя собеседника, которое перелетает между шапкой чата и профилем: кегль плавно меняется в полёте,
+/// а не растягивается картинкой.
+class NameHero extends StatelessWidget {
+  const NameHero(this.name, {super.key, required this.style, this.align = TextAlign.center});
+
+  final String name;
+  final TextStyle style;
+  final TextAlign align;
+
+  @override
+  Widget build(BuildContext context) => Hero(
+        tag: 'name-$name',
+        flightShuttleBuilder: (_, a, d, from, to) {
+          final f = ((from.widget as Hero).child as Text).style!, t = ((to.widget as Hero).child as Text).style!;
+          return AnimatedBuilder(
+            animation: a,
+            builder: (_, _) => Material(
+              type: MaterialType.transparency,
+              child: Center(
+                child: Text(name, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: TextStyle.lerp(f, t, Motion.screen.transform(a.value))),
+              ),
+            ),
+          );
+        },
+        child: Text(name, textAlign: align, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+      );
+}
+
 /// Профиль собеседника или группы: аватар перелетает из шапки чата, ниже — действия, сведения и вложения из переписки.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.chat, required this.messages});
@@ -27,6 +55,15 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   late bool _muted = widget.chat.muted;
   int _tab = 0;
+
+  /// Прокрутка ведёт шапку: аватар уменьшается и гаснет, имя переезжает в верхнюю строку.
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   /// Один и тот же список между перестройками: по нему снимок находит свою миниатюру при закрытии просмотра.
   late final _photos = [for (final m in widget.messages) ...?m.photos];
@@ -126,20 +163,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ]),
     };
 
+    // Доля, на которую шапка ушла вверх: 0 — всё на месте, 1 — имя уже под верхней строкой.
+    double gone() => _scroll.hasClients ? (_scroll.offset / 150).clamp(0.0, 1.0) : 0;
+
     return Scaffold(
       body: SafeArea(
-        child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-          Row(children: [
-            TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
-          ]),
+        child: Stack(children: [
+        ListView(controller: _scroll, padding: const EdgeInsets.only(top: 48, bottom: 32), children: [
           Center(
-            child: Hero(
-              tag: 'avatar-${c.name}',
-              child: Avatar(c.initials, size: 104, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null),
+            child: AnimatedBuilder(
+              animation: _scroll,
+              builder: (_, child) {
+                final t = gone();
+                return Opacity(
+                  opacity: (1 - t * 1.4).clamp(0.0, 1.0),
+                  child: Transform.scale(scale: 1 - .35 * t, alignment: Alignment.bottomCenter, child: child),
+                );
+              },
+              child: Hero(
+                tag: 'avatar-${c.name}',
+                // Material — чтобы буквы в полёте не теряли стиль текста (жёлтое подчёркивание Flutter).
+                child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: 104, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
+              ),
             ),
           ),
           const SizedBox(height: 14),
-          Text(c.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: -.4, color: p.text)),
+          NameHero(c.name, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: -.4, color: p.text)),
           const SizedBox(height: 4),
           Text(
             c.saved ? 'заметки для себя' : c.group ? participants(c.members) : c.online ? 'в сети' : 'был(а) недавно',
@@ -187,11 +236,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Segmented(labels: const ['Фото', 'Файлы', 'Голосовые'], index: _tab, onChanged: (i, _) => setState(() => _tab = i)),
           ),
           const SizedBox(height: 12),
-          AnimatedSwitcher(
-            duration: Motion.short,
-            switchInCurve: Motion.screen,
-            child: KeyedSubtree(key: ValueKey(_tab), child: media),
-          ),
+          // Вкладка меняется сразу, как разделы в нижнем меню: едет только бегунок переключателя.
+          KeyedSubtree(key: ValueKey(_tab), child: media),
+        ]),
+        // Верхняя строка: «Назад» всегда, имя проявляется, когда большое ушло под неё.
+        AnimatedBuilder(
+          animation: _scroll,
+          builder: (_, _) {
+            final t = gone(), on = ((t - .7) / .3).clamp(0.0, 1.0);
+            return Container(
+              height: 48,
+              decoration: BoxDecoration(
+                color: p.bg.withValues(alpha: on),
+                border: Border(bottom: BorderSide(color: p.line.withValues(alpha: on), width: .5)),
+              ),
+              child: Row(children: [
+                TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text)),
+                Expanded(
+                  child: Opacity(
+                    opacity: on,
+                    child: Transform.translate(
+                      offset: Offset(0, 8 * (1 - on)),
+                      child: Text(c.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 48),
+              ]),
+            );
+          },
+        ),
         ]),
       ),
     );

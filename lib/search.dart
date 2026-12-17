@@ -11,6 +11,21 @@ import 'icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
+/// Переход в поиск: поле перелетает наверх (Hero), остальное проявляется чуть позже и поднимается на 12 px;
+/// обратно — быстрее. Без сдвига всего экрана: глаз следит за полем.
+Route<T> searchRoute<T>(Widget page) => PageRouteBuilder<T>(
+      transitionDuration: Motion.long,
+      reverseTransitionDuration: Motion.medium,
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (_, a, _, child) {
+        final c = CurvedAnimation(parent: a, curve: const Interval(.2, 1, curve: Curves.easeOut), reverseCurve: Curves.easeIn);
+        return FadeTransition(
+          opacity: c,
+          child: SlideTransition(position: Tween(begin: const Offset(0, .015), end: Offset.zero).animate(c), child: child),
+        );
+      },
+    );
+
 /// Поле поиска на главной. Нажатие — поле перелетает наверх экрана поиска.
 class SearchField extends StatelessWidget {
   const SearchField({super.key, this.controller, this.autofocus = false, this.onTap, this.onChanged, this.hint = 'Поиск'});
@@ -193,7 +208,14 @@ class _SearchScreenState extends State<SearchScreen> {
               Expanded(
                 child: SearchField(controller: _q, autofocus: true, hint: inChat ? 'Поиск в чате' : 'Поиск', onChanged: (_) => setState(() {})),
               ),
-              QuietButton('Отмена', onTap: () => Navigator.of(context).pop()),
+              // «Отмена» въезжает справа вслед за полем, которое сжимается и уступает ей место.
+              Builder(builder: (context) {
+                final a = CurvedAnimation(parent: ModalRoute.of(context)!.animation!, curve: const Interval(.3, 1, curve: Motion.screen));
+                return SlideTransition(
+                  position: Tween(begin: const Offset(.6, 0), end: Offset.zero).animate(a),
+                  child: QuietButton('Отмена', onTap: () => Navigator.of(context).pop()),
+                );
+              }),
             ]),
           ),
           Expanded(

@@ -225,7 +225,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-                  child: SearchField(onTap: () => Navigator.of(context).push(riseRoute(SearchScreen(chats: _chats, onOpen: _open)))),
+                  child: SearchField(onTap: () => Navigator.of(context).push(searchRoute(SearchScreen(chats: _chats, onOpen: _open)))),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
@@ -265,7 +265,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     'search' => (
                         icon: Ic.search,
                         label: 'Поиск',
-                        onTap: () => Navigator.of(context).push(riseRoute(SearchScreen(chats: _chats, onOpen: _open))),
+                        onTap: () => Navigator.of(context).push(searchRoute(SearchScreen(chats: _chats, onOpen: _open))),
                       ),
                     _ => null,
                   },
