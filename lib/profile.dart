@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -20,6 +22,14 @@ class ProfileScreen extends StatefulWidget {
 
   final ChatPreview chat;
   final List<Msg> messages;
+
+  // Раскладка верха: отступ списка, аватар, промежуток и строка имени. По ним переход
+  // знает, куда летит аватар, а имя — откуда уезжает в верхнюю строку.
+  static const _top = 60.0, _avatar = 112.0, _gap = 14.0, _nameH = 30.0;
+
+  /// Центр большого аватара на экране, пока профиль не прокручен.
+  static Offset avatarCenter(BuildContext context) =>
+      Offset(MediaQuery.sizeOf(context).width / 2, MediaQuery.paddingOf(context).top + _top + _avatar / 2);
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -143,7 +153,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: SafeArea(
         child: Stack(children: [
         // Пружинит у краёв: потянуть вниз — аватар подрастает, как в Telegram.
-        ListView(controller: _scroll, physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()), padding: const EdgeInsets.only(top: 60, bottom: 32), children: [
+        ListView(controller: _scroll, physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()), padding: const EdgeInsets.only(top: ProfileScreen._top, bottom: 32), children: [
           Center(
             child: AnimatedBuilder(
               animation: _scroll,
@@ -157,12 +167,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Hero(
                 tag: 'avatar-${c.name}',
                 // Material — чтобы буквы в полёте не теряли стиль текста (жёлтое подчёркивание Flutter).
-                child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: 112, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
+                child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: ProfileScreen._avatar, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          Text(c.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: -.4, color: p.text)),
+          const SizedBox(height: ProfileScreen._gap),
+          // Само имя лежит поверх списка и уезжает в верхнюю строку; здесь только его место.
+          const SizedBox(height: ProfileScreen._nameH),
           const SizedBox(height: 4),
           Text(
             c.saved ? 'заметки для себя' : c.group ? participants(c.members) : c.online ? 'в сети' : 'был(а) недавно',
@@ -217,7 +228,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         AnimatedBuilder(
           animation: _scroll,
           builder: (_, _) {
-            final t = gone(), on = ((t - .7) / .3).clamp(0.0, 1.0);
+            // Подложка строки набирается к моменту, когда имя в неё приезжает (прокрутка на 185).
+            final on = _scroll.hasClients ? ((_scroll.offset - 130) / 55).clamp(0.0, 1.0) : 0.0;
             return Container(
               height: 60,
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -228,17 +240,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Row(children: [
                 // То же стеклянное «Назад», что в шапке чата: кнопка не переезжает при переходе.
                 BarShell(radius: 24, child: TapIcon(tooltip: 'Назад', onPressed: () => Navigator.of(context).maybePop(), icon: Icon24(Ic.back, color: p.text))),
-                Expanded(
-                  child: Opacity(
-                    opacity: on,
-                    child: Transform.translate(
-                      offset: Offset(0, 8 * (1 - on)),
-                      child: Text(c.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 48),
+                const Spacer(),
               ]),
+            );
+          },
+        ),
+        // Имя едет вместе со списком, а дойдя до верхней строки, останавливается в ней и
+        // уменьшается до её размера — одно и то же имя, а не два, сменяющих друг друга.
+        AnimatedBuilder(
+          animation: _scroll,
+          builder: (_, _) {
+            const top = ProfileScreen._top + ProfileScreen._avatar + ProfileScreen._gap, h = ProfileScreen._nameH;
+            final off = _scroll.hasClients ? _scroll.offset : 0.0;
+            final y = math.max(top - off, (60 - h) / 2), t = ((top - y) / (top - (60 - h) / 2)).clamp(0.0, 1.0);
+            return Positioned(
+              left: 16 + 48 * t,
+              right: 16 + 48 * t,
+              top: y,
+              height: h,
+              child: IgnorePointer(
+                child: Center(
+                  child: Text(c.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 24 - 8 * t, fontWeight: FontWeight.w600, letterSpacing: -.4 * (1 - t), color: p.text)),
+                ),
+              ),
             );
           },
         ),
