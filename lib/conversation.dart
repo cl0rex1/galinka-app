@@ -150,14 +150,15 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   /// Поиск по этой переписке: найденное закрывает поиск, лента едет к сообщению.
-  void _search() => Navigator.of(context).push(searchRoute(SearchScreen(
+  // Поиск открывают из профиля; круг раскрывается из правого верхнего угла, где был профиль.
+  void _search() => Navigator.of(context).push(revealRoute(SearchScreen(
         chats: [widget.chat],
         messages: _msgs,
         onOpen: (_, {focus}) {
           Navigator.of(context).pop();
           if (focus != null) Future.delayed(const Duration(milliseconds: 300), () => mounted ? _jumpTo(focus) : null);
         },
-      )));
+      ), Offset(MediaQuery.sizeOf(context).width - 40, MediaQuery.paddingOf(context).top + 30)));
 
   /// Выбранные сообщения. Пока выбрано хоть одно, касание отмечает сообщение, а внизу вместо поля — действия.
   final _picked = <Msg>{};
@@ -553,8 +554,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Msg? _at(int fromNewest) => fromNewest >= 0 && fromNewest < _msgs.length ? _msgs[_msgs.length - 1 - fromNewest] : null;
 
   /// Профиль собеседника; «Поиск» в нём возвращает сюда и открывает поиск по чату.
-  Future<void> _profile() async {
-    final pick = await Navigator.of(context).push<String>(slideRoute(ProfileScreen(chat: widget.chat, messages: _msgs)));
+  Future<void> _profile(Offset at) async {
+    final pick = await Navigator.of(context).push<String>(revealRoute(ProfileScreen(chat: widget.chat, messages: _msgs), at));
     if (pick == 'search' && mounted) _search();
   }
 
@@ -730,11 +731,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       label: 'Профиль',
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: _profile,
+                        onTapUp: (d) => _profile(d.globalPosition),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            NameHero(c.name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0, color: p.text)),
+                            Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
                             if (!c.saved) status,
                           ],
                         ),
@@ -748,7 +749,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     excludeSemantics: true,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: _profile,
+                      onTapUp: (d) => _profile(d.globalPosition),
                       child: Press(
                         child: SizedBox.square(
                           dimension: 52,

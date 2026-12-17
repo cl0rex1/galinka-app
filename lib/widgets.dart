@@ -120,6 +120,40 @@ Route<T> arriveRoute<T>(Widget page, {bool reduce = false}) => PageRouteBuilder<
       },
     );
 
+/// Экран заливается кругом из точки нажатия — как смена темы. Назад круг стягивается в ту же точку.
+/// Тяжёлого нет: каждый кадр только обрезка по кругу, без размытия и сдвига всего экрана.
+Route<T> revealRoute<T>(Widget page, Offset from) => PageRouteBuilder<T>(
+      transitionDuration: Motion.ms(300),
+      reverseTransitionDuration: Motion.short,
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (context, a, _, child) {
+        final c = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+        return AnimatedBuilder(
+          animation: c,
+          child: child,
+          builder: (context, child) => c.value >= 1 ? child! : ClipPath(clipper: _Circle(from, c.value), child: child),
+        );
+      },
+    );
+
+class _Circle extends CustomClipper<Path> {
+  const _Circle(this.center, this.t);
+
+  final Offset center;
+  final double t;
+
+  @override
+  Path getClip(Size size) {
+    final far = [Offset.zero, Offset(size.width, 0), Offset(0, size.height), Offset(size.width, size.height)]
+        .map((c) => (c - center).distance)
+        .reduce(math.max);
+    return Path()..addOval(Rect.fromCircle(center: center, radius: far * t));
+  }
+
+  @override
+  bool shouldReclip(_Circle old) => old.t != t || old.center != center;
+}
+
 /// Обычный переход: новый экран поднимается снизу.
 Route<T> riseRoute<T>(Widget page) => PageRouteBuilder<T>(
       transitionDuration: Duration(milliseconds: Prefs.i.still ? 0 : 550),

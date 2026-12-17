@@ -11,21 +11,6 @@ import 'icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Переход в поиск: поле перелетает наверх (Hero), остальное проявляется чуть позже и поднимается на 12 px;
-/// обратно — быстрее. Без сдвига всего экрана: глаз следит за полем.
-Route<T> searchRoute<T>(Widget page) => PageRouteBuilder<T>(
-      transitionDuration: Motion.long,
-      reverseTransitionDuration: Motion.medium,
-      pageBuilder: (_, _, _) => page,
-      transitionsBuilder: (_, a, _, child) {
-        final c = CurvedAnimation(parent: a, curve: const Interval(.2, 1, curve: Curves.easeOut), reverseCurve: Curves.easeIn);
-        return FadeTransition(
-          opacity: c,
-          child: SlideTransition(position: Tween(begin: const Offset(0, .015), end: Offset.zero).animate(c), child: child),
-        );
-      },
-    );
-
 /// Поле поиска на главной. Нажатие — поле перелетает наверх экрана поиска.
 class SearchField extends StatelessWidget {
   const SearchField({super.key, this.controller, this.autofocus = false, this.onTap, this.onChanged, this.hint = 'Поиск'});
@@ -34,7 +19,8 @@ class SearchField extends StatelessWidget {
 
   final TextEditingController? controller;
   final bool autofocus;
-  final VoidCallback? onTap;
+  /// Нажатие с точкой касания: из неё раскрывается экран поиска.
+  final void Function(Offset at)? onTap;
   final ValueChanged<String>? onChanged;
 
   @override
@@ -47,7 +33,7 @@ class SearchField extends StatelessWidget {
         // На главной поле — кнопка, и нажимается целиком, вместе с лупой и краями.
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap,
+          onTapUp: onTap == null ? null : (d) => onTap!(d.globalPosition),
           child: Container(
           height: 44,
           padding: const EdgeInsets.only(left: 12),
