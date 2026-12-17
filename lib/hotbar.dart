@@ -18,7 +18,7 @@ class Hotbar extends StatelessWidget {
   final ValueChanged<int> onTab;
 
   /// Круг справа: иконка, подпись для чтения с экрана, нажатие. Нет — только капсула.
-  final ({String icon, String label, VoidCallback onTap})? action;
+  final ({String icon, String label, void Function(Offset at) onTap})? action;
 
   static const height = 56.0;
 
@@ -39,7 +39,7 @@ class Hotbar extends StatelessWidget {
             label: a.label,
             excludeSemantics: true,
             child: GestureDetector(
-              onTap: a.onTap,
+              onTapUp: (d) => a.onTap(d.globalPosition),
               child: Press(
                 scale: .94,
                 child: MorphHero.bar(

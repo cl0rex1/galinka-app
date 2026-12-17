@@ -13,34 +13,6 @@ import 'viewer.dart';
 import 'voice.dart';
 import 'widgets.dart';
 
-/// Имя собеседника, которое перелетает между шапкой чата и профилем: кегль плавно меняется в полёте,
-/// а не растягивается картинкой.
-class NameHero extends StatelessWidget {
-  const NameHero(this.name, {super.key, required this.style, this.align = TextAlign.center});
-
-  final String name;
-  final TextStyle style;
-  final TextAlign align;
-
-  @override
-  Widget build(BuildContext context) => Hero(
-        tag: 'name-$name',
-        flightShuttleBuilder: (_, a, d, from, to) {
-          final f = ((from.widget as Hero).child as Text).style!, t = ((to.widget as Hero).child as Text).style!;
-          return AnimatedBuilder(
-            animation: a,
-            builder: (_, _) => Material(
-              type: MaterialType.transparency,
-              child: Center(
-                child: Text(name, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: TextStyle.lerp(f, t, Motion.screen.transform(a.value))),
-              ),
-            ),
-          );
-        },
-        child: Text(name, textAlign: align, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
-      );
-}
-
 /// Профиль собеседника или группы: аватар перелетает из шапки чата, ниже — действия, сведения и вложения из переписки.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.chat, required this.messages});
@@ -188,7 +160,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          NameHero(c.name, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: -.4, color: p.text)),
+          Text(c.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: -.4, color: p.text)),
           const SizedBox(height: 4),
           Text(
             c.saved ? 'заметки для себя' : c.group ? participants(c.members) : c.online ? 'в сети' : 'был(а) недавно',

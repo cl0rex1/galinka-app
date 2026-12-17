@@ -225,7 +225,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-                  child: SearchField(onTap: () => Navigator.of(context).push(searchRoute(SearchScreen(chats: _chats, onOpen: _open)))),
+                  child: SearchField(onTap: (at) => Navigator.of(context).push(revealRoute(SearchScreen(chats: _chats, onOpen: _open), at))),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
@@ -261,11 +261,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   index: _tab,
                   onTab: (i) => setState(() => _tab = i),
                   action: switch (Prefs.i.barAction) {
-                    'new' => (icon: Ic.pen, label: 'Новый чат', onTap: () => showNewChat(context, onOpen: _open)),
+                    'new' => (icon: Ic.pen, label: 'Новый чат', onTap: (_) => showNewChat(context, onOpen: _open)),
                     'search' => (
                         icon: Ic.search,
                         label: 'Поиск',
-                        onTap: () => Navigator.of(context).push(searchRoute(SearchScreen(chats: _chats, onOpen: _open))),
+                        onTap: (at) => Navigator.of(context).push(revealRoute(SearchScreen(chats: _chats, onOpen: _open), at)),
                       ),
                     _ => null,
                   },
