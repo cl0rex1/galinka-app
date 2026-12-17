@@ -150,7 +150,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   /// Поиск по этой переписке: найденное закрывает поиск, лента едет к сообщению.
-  void _search() => Navigator.of(context).push(riseRoute(SearchScreen(
+  void _search() => Navigator.of(context).push(searchRoute(SearchScreen(
         chats: [widget.chat],
         messages: _msgs,
         onOpen: (_, {focus}) {
@@ -552,6 +552,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   Msg? _at(int fromNewest) => fromNewest >= 0 && fromNewest < _msgs.length ? _msgs[_msgs.length - 1 - fromNewest] : null;
 
+  /// Профиль собеседника; «Поиск» в нём возвращает сюда и открывает поиск по чату.
+  Future<void> _profile() async {
+    final pick = await Navigator.of(context).push<String>(slideRoute(ProfileScreen(chat: widget.chat, messages: _msgs)));
+    if (pick == 'search' && mounted) _search();
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal, c = widget.chat;
@@ -708,6 +714,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       const SizedBox(width: 4),
                       Text('Выбрано: ${_picked.length}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
                     ])
+                  // Как в Telegram на iOS: «Назад» слева, имя по центру, аватар справа.
+                  // Имя не прилегает к «Назад» — промахнуться и уйти из чата вместо профиля трудно.
                   : Row(
                 children: [
                   TapIcon(
@@ -715,47 +723,40 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     onPressed: () => Navigator.of(context).maybePop(),
                     icon: Icon24(Ic.back, color: p.text),
                   ),
-                  // Нажатие на аватар или имя открывает профиль.
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Semantics(
                       button: true,
                       label: 'Профиль',
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () async {
-                          final pick = await Navigator.of(context).push<String>(slideRoute(ProfileScreen(chat: c, messages: _msgs)));
-                          if (pick == 'search' && mounted) _search();
-                        },
-                        child: Row(
+                        onTap: _profile,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                  Hero(tag: 'avatar-${c.name}', child: Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          c.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text),
-                        ),
-                        if (!c.saved) status,
-                      ],
-                    ),
-                  ),
+                            NameHero(c.name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0, color: p.text)),
+                            if (!c.saved) status,
                           ],
                         ),
                       ),
                     ),
                   ),
-                  TapIcon(
-                    tooltip: 'Поиск в чате',
-                    onPressed: _search,
-                    icon: Icon24(Ic.search, color: p.text2),
+                  const SizedBox(width: 12),
+                  Semantics(
+                    button: true,
+                    label: 'Профиль',
+                    excludeSemantics: true,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _profile,
+                      child: Press(
+                        child: SizedBox.square(
+                          dimension: 52,
+                          child: Center(child: Hero(tag: 'avatar-${c.name}', child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null)))),
+                        ),
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 4),
                 ],
               ),
             ),
