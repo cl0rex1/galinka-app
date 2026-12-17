@@ -122,25 +122,6 @@ Route<T> arriveRoute<T>(Widget page, {bool reduce = false}) => PageRouteBuilder<
 
 /// Экран заливается кругом из точки нажатия — как смена темы. Назад круг стягивается в ту же точку.
 /// Тяжёлого нет: каждый кадр только обрезка по кругу, без размытия и сдвига всего экрана.
-/// Профиль вырастает из шапки чата: экран проявляется и чуть подрастает от верхнего края,
-/// пока аватар перелетает на своё место. Назад — быстрее и тем же путём.
-Route<T> growRoute<T>(Widget page) => PageRouteBuilder<T>(
-      transitionDuration: Motion.ms(340),
-      reverseTransitionDuration: Motion.medium,
-      pageBuilder: (_, _, _) => page,
-      transitionsBuilder: (context, a, _, child) {
-        final c = CurvedAnimation(parent: a, curve: Curves.easeOutQuart, reverseCurve: Curves.easeInCubic);
-        return FadeTransition(
-          opacity: CurvedAnimation(parent: a, curve: const Interval(0, .55, curve: Curves.easeOut)),
-          child: ScaleTransition(
-            scale: Tween(begin: .92, end: 1.0).animate(c),
-            alignment: Alignment.topCenter,
-            child: child,
-          ),
-        );
-      },
-    );
-
 Route<T> revealRoute<T>(Widget page, Offset from) => PageRouteBuilder<T>(
       transitionDuration: Motion.ms(300),
       reverseTransitionDuration: Motion.short,
@@ -155,18 +136,47 @@ Route<T> revealRoute<T>(Widget page, Offset from) => PageRouteBuilder<T>(
       },
     );
 
+/// Фон выливается из летящего аватара: круг едет вместе с ним из [from] в [to] и растёт,
+/// пока не закроет экран; содержимое проявляется, когда фон уже залил почти всё.
+/// Назад — тем же путём: экран стягивается в аватар, который летит обратно в шапку.
+/// Кривая та же, что у полёта Hero, поэтому центр круга всё время под аватаром.
+Route<T> pourRoute<T>(Widget page, {required Offset from, required Offset to, double radius = 24}) => PageRouteBuilder<T>(
+      transitionDuration: Motion.ms(Prefs.i.still ? 0 : 440),
+      reverseTransitionDuration: Motion.ms(Prefs.i.still ? 0 : 360),
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (context, a, _, child) {
+        final c = CurvedAnimation(parent: a, curve: Curves.fastOutSlowIn, reverseCurve: Curves.fastOutSlowIn.flipped);
+        final show = CurvedAnimation(parent: a, curve: const Interval(.45, 1, curve: Curves.easeOut));
+        final bg = Theme.of(context).scaffoldBackgroundColor;
+        return AnimatedBuilder(
+          animation: c,
+          child: FadeTransition(opacity: show, child: child),
+          builder: (context, child) => c.value >= 1
+              ? child!
+              : ClipPath(
+                  clipper: _Circle(Offset.lerp(from, to, c.value)!, c.value, from: radius, end: to),
+                  child: ColoredBox(color: bg, child: child),
+                ),
+        );
+      },
+    );
+
 class _Circle extends CustomClipper<Path> {
-  const _Circle(this.center, this.t);
+  const _Circle(this.center, this.t, {this.from = 0, this.end});
 
   final Offset center;
-  final double t;
+  final double t, from;
+
+  /// Где круг закончит путь; радиус к концу закрывает экран от этой точки.
+  final Offset? end;
 
   @override
   Path getClip(Size size) {
+    final o = end ?? center;
     final far = [Offset.zero, Offset(size.width, 0), Offset(0, size.height), Offset(size.width, size.height)]
-        .map((c) => (c - center).distance)
+        .map((c) => (c - o).distance)
         .reduce(math.max);
-    return Path()..addOval(Rect.fromCircle(center: center, radius: far * t));
+    return Path()..addOval(Rect.fromCircle(center: center, radius: from + (far - from) * t));
   }
 
   @override
