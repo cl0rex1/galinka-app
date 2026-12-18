@@ -122,12 +122,11 @@ Route<T> arriveRoute<T>(Widget page, {bool reduce = false}) => PageRouteBuilder<
 
 /// Новый экран набегает пузырьками: они надуваются волной от точки [from] (аватар, поле поиска)
 /// до дальнего угла, и содержимое видно только внутри них. Назад волна сдувается в ту же точку.
-/// [quick] — для поиска: его открывают часто, волна короче.
-Route<T> foamRoute<T>(Widget page, {required Offset from, bool quick = false}) {
+Route<T> foamRoute<T>(Widget page, {required Offset from}) {
   _Foam? foam;
   return PageRouteBuilder<T>(
-    transitionDuration: Motion.ms(quick ? 480 : 500),
-    reverseTransitionDuration: Motion.ms(quick ? 340 : 380),
+    transitionDuration: Motion.ms(480),
+    reverseTransitionDuration: Motion.ms(340),
     pageBuilder: (_, _, _) => page,
     transitionsBuilder: (context, a, _, child) {
       final bg = context.pal.bg, size = MediaQuery.sizeOf(context);
