@@ -598,7 +598,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 ? participants(c.members)
                 : c.online
                 ? 'в сети'
-                : 'был недавно',
+                : 'был(а) недавно',
             style: TextStyle(fontSize: 13, color: !c.group && c.online ? p.acc : p.text2),
           );
     // «Назад» сначала прячет панель эмодзи или снимает выбор, и только потом закрывает чат.
