@@ -689,17 +689,7 @@ class _DataPageState extends State<_DataPage> {
   }
 
   Future<void> _clear() async {
-    PaintingBinding.instance.imageCache
-      ..clear()
-      ..clearLiveImages();
-    try {
-      final dir = await _tmp();
-      if (dir != null && dir.existsSync()) {
-        await for (final f in dir.list(followLinks: false)) {
-          await f.delete(recursive: true).catchError((_) => f);
-        }
-      }
-    } catch (_) {}
+    await Media.clear();
     await _measure();
     if (mounted) showToast(context, 'Кэш очищен', icon: Ic.trash);
   }

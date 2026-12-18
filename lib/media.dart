@@ -119,15 +119,20 @@ abstract final class Media {
     return await FilePicker.saveFile(fileName: name, bytes: b) != null || kIsWeb;
   }
 
-  /// После выхода из аккаунта чужих файлов на устройстве не остаётся.
+  /// Стереть кэш: кнопкой в настройках и при выходе, чтобы файлов аккаунта на устройстве не осталось.
   static Future<void> clear() async {
     local.clear();
-    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
     if (kIsWeb) return;
     try {
-      await (await _dir).delete(recursive: true);
+      // Вся временная папка: кроме скачанного, там свои записи голосовых и копии выбранных файлов.
+      await for (final f in (await getTemporaryDirectory()).list()) {
+        await f.delete(recursive: true).catchError((_) => f);
+      }
     } catch (_) {
-      // Папки не было.
+      // Папки нет — и стирать нечего.
     }
   }
 }
