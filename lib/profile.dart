@@ -166,6 +166,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
               },
               child: Hero(
                 tag: 'avatar-${c.name}',
+                // В полёте аватар рисуется под текущий размер: буквы растут вместе с кругом,
+                // а точка «в сети» и обводка, которых нет в шапке чата, проявляются плавно.
+                flightShuttleBuilder: (_, flight, _, _, _) => Material(
+                  type: MaterialType.transparency,
+                  child: LayoutBuilder(builder: (_, box) {
+                    final icon = c.saved ? Ic.bookmark : null;
+                    return Stack(children: [
+                      Avatar(c.initials, size: box.maxWidth, icon: icon),
+                      FadeTransition(opacity: flight, child: Avatar(c.initials, size: box.maxWidth, online: c.online, plus: c.plus, icon: icon)),
+                    ]);
+                  }),
+                ),
                 // Material — чтобы буквы в полёте не теряли стиль текста (жёлтое подчёркивание Flutter).
                 child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: ProfileScreen._avatar, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
               ),
