@@ -11,6 +11,7 @@ import 'conversation.dart';
 import 'empty.dart';
 import 'icons.dart';
 import 'live.dart';
+import 'media.dart';
 import 'prefs.dart';
 import 'search.dart';
 import 'settings.dart';
@@ -49,7 +50,11 @@ class ChatPreview {
     this.lastId,
     this.owner = true,
     this.pin,
+    this.avatar,
   });
+
+  /// Номер фото на сервере.
+  final String? avatar;
 
   /// Номер чата на сервере; null — демо-чат.
   final String? id, lastId;
@@ -104,6 +109,7 @@ class ChatPreview {
     lastId: lastId,
     owner: owner,
     pin: pin,
+    avatar: avatar,
   );
 }
 
@@ -116,6 +122,26 @@ const demoChats = [
   ChatPreview('Антон Ким', 'АК', 'скину исходники после обеда', 'Вчера', status: 'Черновик:'),
   ChatPreview('Неля', 'НЕ', 'Монетка: орёл', 'Пн'),
 ];
+
+/// Круглое фото поверх букв: проявляется, когда загрузилось.
+class AvatarPhoto extends StatelessWidget {
+  const AvatarPhoto(this.id, {super.key});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => ClipOval(
+        child: Image(
+          image: RemoteImage('/avatars/$id'),
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => const SizedBox(),
+          frameBuilder: (_, child, frame, now) => now ? child : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: Motion.short, child: child),
+        ),
+      );
+}
 
 /// Открыть чат на сервере. У человека из поиска чата ещё может не быть — тогда он создаётся.
 Future<void> openChat(BuildContext context, ChatPreview c, {Msg? focus}) async {
@@ -433,10 +459,13 @@ class _Chip extends StatelessWidget {
 
 /// Аватарка без фото: одна нейтральная подложка для всех. Подписка — тонкое кольцо цвета акцента.
 class Avatar extends StatelessWidget {
-  const Avatar(this.initials, {super.key, this.size = 52, this.online = false, this.plus = false, this.icon, this.onCard = false});
+  const Avatar(this.initials, {super.key, this.photo, this.size = 52, this.online = false, this.plus = false, this.icon, this.onCard = false});
 
   final String initials;
   final double size;
+
+  /// Номер фото на сервере; без него и пока оно грузится — буквы.
+  final String? photo;
   final bool online, plus;
 
   /// На карточке цвета пузыря: подложка темнее, иначе круг сливается с карточкой.
@@ -465,6 +494,7 @@ class Avatar extends StatelessWidget {
                     style: TextStyle(fontSize: size * .32, fontWeight: FontWeight.w600, color: p.text),
                   ),
           ),
+          if (photo != null && icon == null) Positioned.fill(child: AvatarPhoto(photo!)),
           if (online)
             Positioned(
               right: 1,
@@ -519,7 +549,7 @@ class _ChatRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Avatar(c.initials, online: c.online, plus: c.plus, icon: icon ?? (c.saved ? Ic.bookmark : null)),
+              Avatar(c.initials, photo: c.avatar, online: c.online, plus: c.plus, icon: icon ?? (c.saved ? Ic.bookmark : null)),
               const SizedBox(width: 12),
               Expanded(
                 child: Container(

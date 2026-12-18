@@ -42,6 +42,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _open(0);
     final live = Live.i, c = widget.chat;
     if (live != null && c.group && c.id != null) {
       live.members(c.id!).then((m) => mounted ? setState(() => _members = m) : null, onError: (_) {});
@@ -58,14 +59,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   /// Один и тот же список между перестройками: по нему снимок находит свою миниатюру при закрытии просмотра.
-  late final _photos = [for (final m in widget.messages) ...?m.photos];
+  late List<Object> _photos = [for (final m in widget.messages) ...?m.photos];
+
+  /// Вложения с сервера по вкладкам; null — ещё грузятся. У демо — из переписки.
+  late final _live = widget.chat.id == null ? null : Live.i;
+  final _media = <int, List<Msg>>{};
+
+  Future<void> _open(int tab) async {
+    final live = _live;
+    if (live == null || _media.containsKey(tab)) return;
+    final got = await live.attachments(widget.chat.id!, const ['media', 'file', 'voice'][tab]).catchError((_) => const <Msg>[]);
+    if (!mounted) return;
+    setState(() {
+      _media[tab] = got;
+      if (tab == 0) _photos = [for (final m in got) ...?m.photos];
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal, c = widget.chat;
     final photos = _photos;
-    final files = [for (final m in widget.messages) if (m.file != null) m];
-    final voices = [for (final m in widget.messages) if (m.wave != null) m];
+    List<Msg> of(int tab) => _live == null ? widget.messages : _media[tab] ?? const [];
+    final files = [for (final m in of(1)) if (m.file != null) m];
+    final voices = [for (final m in of(2)) if (m.wave != null) m];
     final live = c.id != null || c.person != null;
     final members = live ? _members ?? const <Contact>[] : demoContacts.take((c.members - 1).clamp(0, 5)).toList();
 
@@ -128,7 +145,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Center(child: EmptyState(f, s, size: 72)),
         );
 
-    final media = switch (_tab) {
+    final media = _live != null && !_media.containsKey(_tab)
+        ? const SizedBox(height: 160)
+        : switch (_tab) {
       0 => photos.isEmpty
           ? empty(Figure.photo, 'Пока нет фото')
           : GridView.count(
@@ -143,7 +162,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       1 => files.isEmpty
           ? empty(Figure.file, 'Пока нет файлов')
           : Column(children: [
-              for (final m in files) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), child: Align(alignment: Alignment.centerLeft, child: FileBody(m.file!, out: false))),
+              for (final m in files) Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), child: Align(alignment: Alignment.centerLeft, child: FileBody(m.file!, remote: m.remote, out: false))),
             ]),
       _ => voices.isEmpty
           ? empty(Figure.voice, 'Пока нет голосовых')
@@ -151,7 +170,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               for (final m in voices)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: Align(alignment: Alignment.centerLeft, child: VoiceBody(wave: m.wave!, seconds: m.seconds, audio: m.audio, out: false)),
+                  child: Align(alignment: Alignment.centerLeft, child: VoiceBody(wave: m.wave!, seconds: m.seconds, audio: m.audio, remote: m.remote?.id, out: false)),
                 ),
             ]),
     };
@@ -183,13 +202,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: LayoutBuilder(builder: (_, box) {
                     final icon = c.saved ? Ic.bookmark : null;
                     return Stack(children: [
-                      Avatar(c.initials, size: box.maxWidth, icon: icon),
-                      FadeTransition(opacity: flight, child: Avatar(c.initials, size: box.maxWidth, online: c.online, plus: c.plus, icon: icon)),
+                      Avatar(c.initials, photo: c.avatar, size: box.maxWidth, icon: icon),
+                      FadeTransition(opacity: flight, child: Avatar(c.initials, photo: c.avatar, size: box.maxWidth, online: c.online, plus: c.plus, icon: icon)),
                     ]);
                   }),
                 ),
                 // Material — чтобы буквы в полёте не теряли стиль текста (жёлтое подчёркивание Flutter).
-                child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: ProfileScreen._avatar, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
+                child: Material(type: MaterialType.transparency, child: Avatar(c.initials, photo: c.avatar, size: ProfileScreen._avatar, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
               ),
             ),
           ),
@@ -249,7 +268,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 20),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Segmented(labels: const ['Фото', 'Файлы', 'Голосовые'], index: _tab, onChanged: (i, _) => setState(() => _tab = i)),
+            child: Segmented(labels: const ['Фото', 'Файлы', 'Голосовые'], index: _tab, onChanged: (i, _) {
+              setState(() => _tab = i);
+              _open(i);
+            }),
           ),
           const SizedBox(height: 12),
           // Вкладка меняется сразу, как разделы в нижнем меню: едет только бегунок переключателя.

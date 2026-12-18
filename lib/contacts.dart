@@ -12,19 +12,22 @@ import 'theme.dart';
 import 'widgets.dart';
 
 class Contact {
-  const Contact(this.name, {this.online = false, this.seen = 'был(а) недавно', this.plus = false, this.id, this.username, this.bio = ''});
+  const Contact(this.name, {this.online = false, this.seen = 'был(а) недавно', this.plus = false, this.id, this.username, this.bio = '', this.avatar});
 
   final String name, seen, bio;
 
   /// Номер на сервере; null — демо-контакт.
   final String? id, username;
+
+  /// Номер фото на сервере.
+  final String? avatar;
   final bool online, plus;
 
   String get initials => initialsOf(name);
 
   String get status => online ? 'в сети' : seen;
 
-  ChatPreview get chat => ChatPreview(name, initials, '', '', online: online, plus: plus, person: id == null ? null : this);
+  ChatPreview get chat => ChatPreview(name, initials, '', '', online: online, plus: plus, avatar: avatar, person: id == null ? null : this);
 
   // Один и тот же человек из поиска и из чатов — один контакт.
   @override
@@ -76,7 +79,7 @@ class ContactRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
-            Avatar(c.initials, size: 42, online: c.online, plus: c.plus, onCard: onCard),
+            Avatar(c.initials, photo: c.avatar, size: 42, online: c.online, plus: c.plus, onCard: onCard),
             const SizedBox(width: 12),
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -354,7 +357,7 @@ class _NewChatState extends State<_NewChat> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(children: [
-              Avatar(c.initials, size: 36),
+              Avatar(c.initials, photo: c.avatar, size: 36),
               const SizedBox(width: 12),
               Text(c.name, style: TextStyle(fontSize: 15, color: p.text)),
             ]),
@@ -375,7 +378,7 @@ class _NewChatState extends State<_NewChat> {
                     for (final c in _picked)
                       InputChip(
                         label: Text(c.name.split(' ').first),
-                        avatar: Avatar(c.initials, size: 24),
+                        avatar: Avatar(c.initials, photo: c.avatar, size: 24),
                         onDeleted: () => setState(() => _picked.remove(c)),
                         deleteIcon: Icon24(Ic.close, size: 16, color: p.text2),
                         backgroundColor: p.bubbleIn,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'attach.dart';
 import 'icons.dart';
+import 'media.dart';
 import 'prefs.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -55,8 +56,23 @@ class _Full extends StatelessWidget {
   final Object src;
 
   @override
-  Widget build(BuildContext context) => src is Uint8List
-      ? Image.memory(src as Uint8List, fit: BoxFit.contain, gaplessPlayback: true)
+  Widget build(BuildContext context) => src is! int
+      ? Image(
+          image: src is RemotePhoto ? (src as RemotePhoto).image : MemoryImage(src as Uint8List),
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => const Center(child: Text('Фото не загрузилось', style: TextStyle(fontSize: 15, color: Colors.white))),
+          // Пока целый снимок раскрывается, виден тот, что уже показан в ленте.
+          frameBuilder: (_, child, frame, now) => now || frame != null || src is! RemotePhoto
+              ? child
+              : Image(
+                  image: ResizeImage((src as RemotePhoto).image, width: 720),
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                  height: double.infinity,
+                  errorBuilder: (_, _, _) => const SizedBox(),
+                ),
+        )
       : Center(child: AspectRatio(aspectRatio: 4 / 3, child: Photo(src)));
 }
 
@@ -161,6 +177,8 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
                       if (widget.photos.length > 1)
                         Text('${_i + 1} из ${widget.photos.length}',
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.white, fontFeatures: [ui.FontFeature.tabularFigures()])),
+                      if (widget.photos[_i] case final RemotePhoto f)
+                        TapIcon(tooltip: 'Сохранить', onPressed: () => saveRemote(context, f.id, f.name), icon: const Icon24(Ic.download, color: Colors.white)),
                     ]),
                   ),
                 ),

@@ -274,7 +274,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                 width: 72,
                                 child: Column(children: [
                                   const SizedBox(height: 4),
-                                  Avatar(c.initials, size: 54, online: c.online, plus: c.plus),
+                                  Avatar(c.initials, photo: c.avatar, size: 54, online: c.online, plus: c.plus),
                                   const SizedBox(height: 6),
                                   Text(c.name.split(' ').first, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.text)),
                                 ]),
@@ -323,7 +323,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           if (chats.isNotEmpty) header('Чаты'),
                           for (final c in chats)
                             _Result(
-                              avatar: Avatar(c.initials, size: 44, online: c.online, icon: c.saved ? Ic.bookmark : null),
+                              avatar: Avatar(c.initials, photo: c.avatar, size: 44, online: c.online, icon: c.saved ? Ic.bookmark : null),
                               title: _mark(c.name, p.text, p.acc),
                               subtitle: TextSpan(text: about(c), style: TextStyle(color: p.text2)),
                               onTap: () => _open(c),
@@ -331,7 +331,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           if (people.isNotEmpty) header('Люди'),
                           for (final k in people)
                             _Result(
-                              avatar: Avatar(k.initials, size: 44, online: k.online, plus: k.plus),
+                              avatar: Avatar(k.initials, photo: k.avatar, size: 44, online: k.online, plus: k.plus),
                               title: _mark(k.name, p.text, p.acc),
                               subtitle: TextSpan(text: k.status, style: TextStyle(color: p.text2)),
                               onTap: () => _open(k.chat),
@@ -339,7 +339,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           if (msgs.isNotEmpty) header('Сообщения'),
                           for (final (c, m) in msgs)
                             _Result(
-                              avatar: Avatar(c.initials, size: 44, icon: c.saved ? Ic.bookmark : null),
+                              avatar: Avatar(c.initials, photo: c.avatar, size: 44, icon: c.saved ? Ic.bookmark : null),
                               title: TextSpan(text: c.name, style: TextStyle(color: p.text)),
                               trailing: m.time,
                               subtitle: TextSpan(children: [

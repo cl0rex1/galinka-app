@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -14,6 +15,7 @@ import 'home.dart';
 import 'icons.dart';
 import 'intro.dart';
 import 'live.dart';
+import 'media.dart';
 import 'prefs.dart';
 import 'session.dart';
 import 'theme.dart';
@@ -93,14 +95,19 @@ class _MeAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: p.acc, shape: BoxShape.circle),
-      child: Text(_initials(name), style: TextStyle(fontSize: size * .36, fontWeight: FontWeight.w600, color: p.onAcc)),
-    );
+    final p = context.pal, live = Live.i;
+    Widget circle(String? photo) => SizedBox.square(
+          dimension: size,
+          child: Stack(fit: StackFit.expand, children: [
+            Container(
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: p.acc, shape: BoxShape.circle),
+              child: Text(_initials(name), style: TextStyle(fontSize: size * .36, fontWeight: FontWeight.w600, color: p.onAcc)),
+            ),
+            if (photo != null) AvatarPhoto(photo),
+          ]),
+        );
+    return live == null ? circle(null) : ListenableBuilder(listenable: live, builder: (_, _) => circle(live.me['avatar'] as String?));
   }
 }
 
@@ -682,17 +689,7 @@ class _DataPageState extends State<_DataPage> {
   }
 
   Future<void> _clear() async {
-    PaintingBinding.instance.imageCache
-      ..clear()
-      ..clearLiveImages();
-    try {
-      final dir = await _tmp();
-      if (dir != null && dir.existsSync()) {
-        await for (final f in dir.list(followLinks: false)) {
-          await f.delete(recursive: true).catchError((_) => f);
-        }
-      }
-    } catch (_) {}
+    await Media.clear();
     await _measure();
     if (mounted) showToast(context, 'Кэш очищен', icon: Ic.trash);
   }
@@ -1011,6 +1008,42 @@ class _AccountPageState extends State<_AccountPage> {
     if (mounted) setState(() => _refused = refused);
   }
 
+  bool _photoBusy = false;
+
+  /// Сменить или убрать свою аватарку.
+  Future<void> _photo() async {
+    final live = _live!;
+    String? pick = 'new';
+    if (live.me['avatar'] != null) {
+      pick = await showGlassSheet<String>(context, handle: true, builder: (sheet) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Pill('Выбрать другое фото', primary: true, onTap: () => Navigator.of(sheet).pop('new')),
+                const SizedBox(height: 8),
+                Pill('Убрать фото', onTap: () => Navigator.of(sheet).pop('drop')),
+              ]),
+            ),
+          ));
+    }
+    if (pick == null) return;
+    final f = pick == 'new' ? await FilePicker.pickFile(type: FileType.image) : null;
+    if (!mounted || pick == 'new' && f == null) return;
+    setState(() => _photoBusy = true);
+    String? failed;
+    try {
+      final photo = f == null ? null : await squareAvatar(await f.readAsBytes());
+      await live.setAvatar(photo);
+    } on ApiError catch (e) {
+      failed = e.message;
+    } catch (_) {
+      failed = 'Это фото не открылось. Выберите другое';
+    }
+    if (!mounted) return;
+    setState(() => _photoBusy = false);
+    if (failed != null) showToast(context, failed, icon: Ic.info);
+  }
+
   /// Имя пользователя: латиница, цифры и «_», от 5 до 32 знаков; на сервере — от 3 до 24.
   String? get _loginError {
     final v = _login.text;
@@ -1060,7 +1093,32 @@ class _AccountPageState extends State<_AccountPage> {
         );
     return _Page(title: 'Профиль', children: [
       const SizedBox(height: 8),
-      Center(child: Hero(tag: 'me-avatar', child: _MeAvatar(_name.text, size: 96))),
+      Center(
+        child: Semantics(
+          button: _live != null,
+          label: _live == null ? null : 'Сменить фото',
+          child: GestureDetector(
+            onTap: _live == null || _photoBusy ? null : _photo,
+            child: Stack(clipBehavior: Clip.none, children: [
+              Hero(tag: 'me-avatar', child: _MeAvatar(_name.text, size: 96)),
+              if (_live != null)
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: p.text, shape: BoxShape.circle, border: Border.all(color: p.bg, width: 3)),
+                    child: _photoBusy
+                        ? SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: p.bg))
+                        : Icon24(Ic.pen, size: 16, color: p.bg),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
       const SizedBox(height: 16),
       _Card([
         field('Имя', _name, 'me_name', hint: 'Как вас зовут', max: _live == null ? 64 : 40),

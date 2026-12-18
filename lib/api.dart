@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpClient;
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -41,7 +42,10 @@ abstract final class Api {
       r.headers['User-Agent'] = 'Galinka/${defaultTargetPlatform.name}';
     }
     if (token case final t?) r.headers['Authorization'] = 'Bearer $t';
-    if (body != null) {
+    if (body is Uint8List) {
+      r.headers['Content-Type'] = 'application/octet-stream';
+      r.bodyBytes = body;
+    } else if (body != null) {
       r.headers['Content-Type'] = 'application/json';
       r.body = jsonEncode(body);
     }
@@ -50,10 +54,47 @@ abstract final class Api {
 
   static const _offline = ApiError(0, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.');
 
-  static Future<dynamic> call(String method, String path, {Map<String, String>? query, Object? body}) async {
+  /// [body] — JSON или байты.
+  static Future<dynamic> call(String method, String path, {Map<String, String>? query, Object? body, Duration wait = const Duration(seconds: 20)}) =>
+      _send(_request(method, path, query, body), wait);
+
+  /// Один файл формой — так сервер принимает аватарки.
+  static Future<dynamic> form(String path, Uint8List file, String name) {
+    final r = _request('POST', path, null, null);
+    return _send(
+      http.MultipartRequest('POST', r.url)
+        ..headers.addAll(r.headers)
+        ..files.add(http.MultipartFile.fromBytes('file', file, filename: name)),
+      const Duration(seconds: 60),
+    );
+  }
+
+  /// Файл целиком; [onProgress] — доля от 0 до 1. Минута без новых данных — связь пропала.
+  static Future<Uint8List> download(String path, {Map<String, String>? query, void Function(double)? onProgress}) async {
+    const quiet = Duration(seconds: 60);
+    try {
+      final res = await client.send(_request('GET', path, query, null)).timeout(quiet);
+      if (res.statusCode != 200) {
+        await res.stream.drain<void>();
+        throw ApiError(res.statusCode, res.statusCode == 404 ? 'Этого файла уже нет.' : 'Файл не скачался. Попробуйте ещё раз.');
+      }
+      final out = BytesBuilder(copy: false), size = res.contentLength ?? 0;
+      await for (final part in res.stream.timeout(quiet)) {
+        out.add(part);
+        if (size > 0) onProgress?.call(out.length / size);
+      }
+      return out.takeBytes();
+    } on ApiError {
+      rethrow;
+    } on Exception {
+      throw _offline;
+    }
+  }
+
+  static Future<dynamic> _send(http.BaseRequest request, Duration wait) async {
     final http.Response res;
     try {
-      res = await http.Response.fromStream(await client.send(_request(method, path, query, body))).timeout(const Duration(seconds: 20));
+      res = await client.send(request).then(http.Response.fromStream).timeout(wait);
     } on TimeoutException {
       throw _offline;
     } on Exception {

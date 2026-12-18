@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -15,6 +17,7 @@ import 'hotbar.dart';
 import 'empty.dart';
 import 'icons.dart';
 import 'live.dart';
+import 'media.dart';
 import 'prefs.dart';
 import 'message_menu.dart';
 import 'permission.dart';
@@ -33,7 +36,11 @@ typedef Reaction = ({String emoji, int count, bool mine});
 class Msg {
   const Msg(this.text, this.time,
       {this.author, this.read = false, this.reply, this.wave, this.seconds = 0, this.photos, this.file, this.audio, this.edited = false, this.forwardFrom,
-      this.id, this.nonce, this.at, this.senderId, this.state = Sent.done, this.reactions = const []});
+      this.id, this.nonce, this.at, this.senderId, this.state = Sent.done, this.reactions = const [], this.remote, this.album});
+
+  /// Вложение на сервере и альбом: снимки, отправленные вместе, — отдельные сообщения с одним [album].
+  final RemoteFile? remote;
+  final String? album;
 
   /// Номер на сервере, его же — у отправителя, и одноразовый номер отправки: по нему узнаётся своё сообщение,
   /// пока у него ещё нет [id]. У демо-сообщений ничего этого нет.
@@ -48,10 +55,10 @@ class Msg {
   /// То же сообщение с новым текстом и пометкой «изм.».
   Msg withText(String t) => copyWith(text: t, edited: true);
 
-  Msg copyWith({String? text, bool? edited, bool? read, Sent? state, String? id}) => Msg(text ?? this.text, time,
-      author: author, read: read ?? this.read, reply: reply, wave: wave, seconds: seconds, photos: photos, file: file, audio: audio,
+  Msg copyWith({String? text, String? time, bool? edited, bool? read, Sent? state, String? id, String? nonce, DateTime? at}) => Msg(text ?? this.text, time ?? this.time,
+      author: author, read: read ?? this.read, reply: reply, wave: wave, seconds: seconds, photos: photos, remote: remote, album: album, file: file, audio: audio,
       edited: edited ?? this.edited, forwardFrom: forwardFrom,
-      id: id ?? this.id, nonce: nonce, at: at, senderId: senderId, state: state ?? this.state, reactions: reactions);
+      id: id ?? this.id, nonce: nonce ?? this.nonce, at: at ?? this.at, senderId: senderId, state: state ?? this.state, reactions: reactions);
 
   /// Пересланное: чьё оно было («Вы» — своё). В пузыре — «Переслано», ниже кружок и имя автора.
   final String? forwardFrom;
@@ -63,7 +70,7 @@ class Msg {
   /// На что отвечает это сообщение.
   final Msg? reply;
 
-  /// Голосовое: волна и длина; текста у него нет.
+  /// Голосовое: волна и длина.
   final List<double>? wave;
   final int seconds;
 
@@ -75,7 +82,9 @@ class Msg {
   final FileInfo? file;
 
   bool get out => author == null;
-  String get preview => wave != null
+  String get preview => text.isNotEmpty
+      ? text
+      : wave != null
       ? 'Голосовое, ${formatSeconds(seconds)}'
       : photos != null
       ? (photos!.length == 1 ? 'Фото' : '${photos!.length} фото')
@@ -198,6 +207,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       m = _msgs.where((x) => x.id == to.id).firstOrNull;
       if (m == null) return _toast('Этого сообщения уже нет', Ic.info);
     }
+    m = _anchor(m);
     // Лента строит только видимое: едем вверх по экрану, пока строка не появится.
     for (var n = 0; n < 400 && _rows[m]?.currentContext == null; n++) {
       await WidgetsBinding.instance.endOfFrame;
@@ -250,7 +260,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   /// Свежая страница истории: при открытии, после обрыва связи и когда сервер просит перечитать чат.
   Future<void> _load() async {
-    if (_loading) return;
+    if (_loading) {
+      _stale = true;
+      return;
+    }
     _loading = true;
     try {
       final got = await _live!.history(widget.chat.id!);
@@ -272,6 +285,36 @@ class _ConversationScreenState extends State<ConversationScreen> {
       _loading = false;
       if (mounted) setState(() {});
     }
+    if (_stale && mounted) {
+      _stale = false;
+      await _load();
+    }
+  }
+
+  /// Пока читали историю, сервер попросил перечитать её ещё раз.
+  bool _stale = false;
+
+  // ——— Альбомы ———
+
+  final _albums = <String, List<Object>>{};
+
+  List<Msg> _albumOf(Msg m) => m.album == null ? [m] : [for (final x in _msgs) if (x.album == m.album) x];
+
+  /// Альбом показывает одна строка: та, где подпись, иначе последняя. С ней и работают меню, ответ и выбор.
+  Msg _anchor(Msg m) {
+    if (m.album == null) return m;
+    final all = _albumOf(m);
+    return all.where((x) => x.text.isNotEmpty).firstOrNull ?? all.lastOrNull ?? m;
+  }
+
+  /// Сообщение, каким его видно: у альбома — со всеми снимками.
+  Msg _whole(Msg m) {
+    if (m.album == null) return m;
+    final all = _albumOf(m), photos = [for (final x in all) ...?x.photos], old = _albums[m.album];
+    // Прежний список, если снимки те же: по нему просмотр находит миниатюру.
+    final same = old != null && listEquals(old, photos) ? old : _albums[m.album!] = photos;
+    return Msg(m.text, m.time, author: m.author, read: m.read, reply: all.map((x) => x.reply).nonNulls.firstOrNull, photos: same, edited: m.edited,
+        forwardFrom: m.forwardFrom, id: m.id, nonce: m.nonce, at: m.at, senderId: m.senderId, state: m.state, reactions: m.reactions);
   }
 
   /// Прокрутка к началу подгружает то, что раньше.
@@ -300,7 +343,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
     // Неотправленные остаются внизу.
     final at = _msgs.indexWhere((x) => x.id == null || x.at!.isAfter(m.at!)), n = at < 0 ? _msgs.length : at;
     _msgs.insert(n, m);
-    _list.currentState?.insertItem(_msgs.length - 1 - n, duration: Motion.long);
+    // Снимки своего альбома встают на место одной строки: без вылета каждого.
+    _list.currentState?.insertItem(_msgs.length - 1 - n, duration: m.album != null && m.out ? Duration.zero : Motion.long);
   }
 
   /// Новое состояние сообщения на прежней строке: с ним переходят выбор, ответ и правка.
@@ -332,6 +376,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
         // Событие с самим сообщением могло прийти раньше ответа на отправку.
         if (m != null && m.id == null) setState(() => _swap(m, m.copyWith(state: to, id: e['id'] as String?)));
         if (to == Sent.failed) _toast(e['error'] as String, Ic.info);
+      case 'dropped':
+        if (mine() case final m?) _drop(m);
       case 'read' when e['userId'] != _live!.myId:
         final last = _msgs.lastIndexWhere((m) => m.id == e['lastMessageId']);
         setState(() {
@@ -474,7 +520,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                           child: Row(children: [
-                            Avatar(c.initials, size: 40, icon: c.saved ? Ic.bookmark : null),
+                            Avatar(c.initials, photo: c.avatar, size: 40, icon: c.saved ? Ic.bookmark : null),
                             const SizedBox(width: 12),
                             Expanded(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.text))),
                           ]),
@@ -497,7 +543,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (_live != null) {
       setState(_picked.clear);
       final ok = await _ask(() async {
-        await _live.call('POST', '/chats/${to.id}/forward', body: {'messageIds': [for (final m in ms) ?m.id]});
+        await _live.call('POST', '/chats/${to.id}/forward', body: {'messageIds': [for (final m in ms) for (final x in _albumOf(m)) ?x.id]});
         return true;
       });
       if (ok != null && mounted && to.id != widget.chat.id) done();
@@ -600,7 +646,6 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   void _recStart() {
     if (_rec) return;
-    if (_live != null) return _notYet('Голосовые');
     Haptic.mediumImpact();
     _wave.clear();
     _clock
@@ -654,16 +699,53 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
     final audio = await _recorder.stop();
     if (audio == null || !mounted) return;
-    _post(Msg('', _now(), wave: wave, seconds: (ms / 1000).round(), audio: audio));
+    final m = Msg('', _now(), wave: wave, seconds: (ms / 1000).round(), audio: audio, reply: _reply);
+    if (_live == null) return _post(m);
+    try {
+      final bytes = kIsWeb ? await http.readBytes(Uri.parse(audio)) : await File(audio).readAsBytes();
+      if (mounted) _post(_live.post(widget.chat.id!, m, [Outgoing.voice(bytes)]));
+    } on Exception {
+      if (mounted) _toast('Запись не прочиталась. Попробуйте ещё раз', Ic.info);
+    }
+  }
+
+  Future<void> _attach() async {
+    final a = await showAttach(context);
+    if (a == null || !mounted) return;
+    if (_live == null) return _post(Msg('', _now(), photos: a.photos, file: a.file, reply: _reply));
+    // Набранный текст уходит подписью: у нескольких частей — под последней.
+    final caption = _editing == null ? _input.text.trim() : '', chat = widget.chat.id!;
+    if (a.source case final f?) {
+      if ((await f.length() ?? 0) > Outgoing.limit) return mounted ? _toast('Файл больше 100 МБ не отправить', Ic.info) : null;
+      final Uint8List bytes;
+      try {
+        bytes = await f.readAsBytes();
+      } catch (_) {
+        return mounted ? _toast('Файл не прочитался', Ic.info) : null;
+      }
+      if (!mounted) return;
+      if (bytes.isEmpty) return _toast('Этот файл пустой', Ic.info);
+      _post(_live.post(
+        chat,
+        Msg(caption, '', file: (name: f.name, size: formatSize(bytes.length)), reply: _reply),
+        [Outgoing(f.name, 'application/octet-stream', bytes, asFile: true)],
+      ));
+    } else {
+      final all = a.photos!.whereType<Uint8List>().toList();
+      if (all.any((b) => b.length > Outgoing.limit)) return _toast('Фото больше 100 МБ не отправить', Ic.info);
+      // Сервер принимает до 10 вложений за раз.
+      for (var i = 0; i < all.length; i += 10) {
+        final part = all.sublist(i, math.min(all.length, i + 10)), last = i + 10 >= all.length;
+        _post(_live.post(chat, Msg(last ? caption : '', '', photos: part, reply: i == 0 ? _reply : null), [for (final b in part) Outgoing.photo(b)]));
+      }
+    }
+    if (caption.isNotEmpty) _input.clear();
   }
 
   static String _now() {
     final now = TimeOfDay.now();
     return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
   }
-
-  /// ponytail: файлы на сервер пока не загружаются — говорим об этом, а не делаем вид, что отправили.
-  void _notYet(String what) => _toast('$what пока нельзя отправить, только текст', Ic.info);
 
   void _post(Msg m) {
     _msgs.add(m);
@@ -743,7 +825,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _toast(String text, String icon) => showToast(context, text, icon: icon, bottom: 76);
 
   /// Своё удаляется у всех; чужое — только у себя, если чат не ваш: так же решает сервер.
-  void _delete(Msg m) {
+  void _delete(Msg m) => _albumOf(m).forEach(_deleteOne);
+
+  void _deleteOne(Msg m) {
     _drop(m);
     if (_live == null) return;
     if (m.id == null) return _live.drop(widget.chat.id!, m);
@@ -758,6 +842,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _drop(Msg m) {
     if (!_msgs.contains(m)) return;
     final i = _msgs.indexOf(m), fromNewest = _msgs.length - 1 - i, group = widget.chat.group;
+    final shown = _anchor(m) == m ? _whole(m) : null;
     _msgs.removeAt(i);
     _reactions.remove(m);
     _picked.remove(m);
@@ -765,11 +850,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (_editing == m) _stopEditing();
     _list.currentState!.removeItem(
       fromNewest,
-      (_, a) => SizeTransition(
+      (_, a) => shown == null ? const SizedBox() : SizeTransition(
         sizeFactor: CurvedAnimation(parent: a, curve: Motion.screen),
         child: FadeTransition(
           opacity: a,
-          child: Padding(padding: const EdgeInsets.only(top: 3), child: _Bubble(m, group: group, runStart: false, runEnd: true, quoteFrom: m.reply == null ? null : _who(m.reply!))),
+          child: Padding(padding: const EdgeInsets.only(top: 3), child: _Bubble(shown, group: group, runStart: false, runEnd: true, quoteFrom: shown.reply == null ? null : _who(shown.reply!))),
         ),
       ),
       duration: Motion.long,
@@ -819,6 +904,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
     super.initState();
     _input.addListener(() => setState(() {}));
     if (_live != null) {
+      if (widget.chat.group) {
+        _live.members(widget.chat.id!).then((all) => mounted ? setState(() => _people = {for (final c in all) c.id: c}) : null, onError: (_) {});
+      }
       _live.addListener(_redraw);
       _sub = _live.events.listen(_onEvent);
       _input.addListener(_tellTyping);
@@ -838,6 +926,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   void _redraw() => setState(() {});
+
+  /// Участники группы по номеру: их фото у сообщений.
+  Map<String?, Contact> _people = const {};
 
   @override
   void dispose() {
@@ -926,18 +1017,22 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 initialItemCount: _msgs.length,
                 itemBuilder: (context, i, animation) {
                   final m = _at(i)!, newer = _at(i - 1), older = _at(i + 1);
+                  // Остальные снимки альбома уже показаны в его строке; день первого из них не теряется.
+                  if (_anchor(m) != m) return older == null || _day(older) != _day(m) ? Center(heightFactor: 1, child: _DatePill(_day(m))) : const SizedBox();
+                  final shown = _whole(m), by = _people[m.senderId];
                   final runEnd = newer == null || newer.author != m.author, runStart = older == null || older.author != m.author;
                   final core = Builder(
                       builder: (bubbleContext) {
                         final b = _Bubble(
-                          m,
+                          shown,
+                          by: by,
                           group: c.group,
                           runStart: runStart,
                           runEnd: runEnd,
-                          quoteFrom: m.reply == null ? null : _who(m.reply!),
+                          quoteFrom: shown.reply == null ? null : _who(shown.reply!),
                           reaction: _live == null ? _reactions[m] : m.reactions.isEmpty ? null : m.reactions.map((r) => '${r.emoji} ${r.count}').join('  '),
                           counted: _live != null,
-                          onQuote: m.reply == null ? null : () => _jumpTo(m.reply!),
+                          onQuote: shown.reply == null ? null : () => _jumpTo(shown.reply!),
                         );
                         // В выборе касание по строке отмечает сообщение, а сам пузырь не нажимается.
                         return GestureDetector(
@@ -1095,7 +1190,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                       child: Hero(
                                         key: _avatar,
                                         tag: 'avatar-${c.name}',
-                                        child: Material(type: MaterialType.transparency, child: Avatar(c.initials, size: 48, icon: c.saved ? Ic.bookmark : null)),
+                                        child: Material(type: MaterialType.transparency, child: Avatar(c.initials, photo: c.avatar, size: 48, icon: c.saved ? Ic.bookmark : null)),
                                       ),
                                     ),
                                   ),
@@ -1206,12 +1301,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                             ? null
                             : BarShell(radius: 24, child: TapIcon(
                                 tooltip: 'Вложение',
-                                onPressed: () async {
-                                  if (_live != null) return _notYet('Вложения');
-                                  final a = await showAttach(context);
-                                  if (a == null || !mounted) return;
-                                  _post(Msg('', _now(), photos: a.photos, file: a.file, reply: _reply));
-                                },
+                                onPressed: _attach,
                                 icon: Icon24(Ic.clip, color: p.text2),
                               ),
                               ),
@@ -1307,8 +1397,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         drag: _drag,
                         level: () => _wave.isEmpty ? 0 : _wave.last,
                         onSend: () => _rec ? _recStop(send: true) : _send(),
-                        onTapMic: () => _live == null ? _toast('Удерживайте, чтобы записать', Ic.mic) : _notYet('Голосовые'),
-                        onDown: () => _live == null ? _mic() : null,
+                        onTapMic: () => _toast('Удерживайте, чтобы записать', Ic.mic),
+                        onDown: () => _mic(),
                         onUp: () => _rec && !_locked ? _recStop(send: false) : _micOff(),
                         onStart: _recStart,
                         onMove: _recMove,
@@ -1576,7 +1666,10 @@ class _SwipeReplyState extends State<_SwipeReply> with SingleTickerProviderState
 
 /// Пузырь-«галька»: углы 20, у последнего в серии — «угол голоса» 5 со стороны автора.
 class _Bubble extends StatelessWidget {
-  const _Bubble(this.m, {required this.group, required this.runStart, required this.runEnd, this.quoteFrom, this.reaction, this.counted = false, this.onQuote});
+  const _Bubble(this.m, {this.by, required this.group, required this.runStart, required this.runEnd, this.quoteFrom, this.reaction, this.counted = false, this.onQuote});
+
+  /// Автор в группе, если участники уже пришли с сервера.
+  final Contact? by;
 
   /// [reaction] уже с числом голосов; у демо она всегда одна.
   final bool counted;
@@ -1586,6 +1679,8 @@ class _Bubble extends StatelessWidget {
 
   final Msg m;
   final bool group, runStart, runEnd;
+
+  String get _mark => switch (m.state) { Sent.failed => Ic.info, Sent.sending => Ic.clock, _ => m.read ? Ic.read : Ic.sent };
   final String? quoteFrom, reaction;
 
   @override
@@ -1599,7 +1694,7 @@ class _Bubble extends StatelessWidget {
       children: [
         if (m.edited) Text('изм. ', style: TextStyle(fontSize: 12, color: meta)),
         Text(m.time, style: TextStyle(fontSize: 12, color: meta)),
-        if (out) ...[const SizedBox(width: 3), Icon24(switch (m.state) { Sent.failed => Ic.info, Sent.sending => Ic.clock, _ => m.read ? Ic.read : Ic.sent }, size: 16, color: meta, stroke: 2)],
+        if (out) ...[const SizedBox(width: 3), Icon24(_mark, size: 16, color: meta, stroke: 2)],
       ],
     );
     final bubble = Container(
@@ -1668,8 +1763,10 @@ class _Bubble extends StatelessWidget {
             Stack(
               children: [
                 ClipRRect(borderRadius: BorderRadius.circular(math.max(0, r - 3)), child: PhotoGrid(m.photos!)),
-                // Время на снимке — на тёмной подложке.
-                Positioned(
+                if (m.state == Sent.sending)
+                  Positioned.fill(child: Center(child: SendRing(m.nonce, size: 52, color: Colors.white, back: Colors.black.withValues(alpha: .5)))),
+                // Время на снимке — на тёмной подложке; с подписью оно уходит под неё.
+                if (m.text.isEmpty) Positioned(
                   right: 8,
                   bottom: 8,
                   child: Container(
@@ -1679,7 +1776,7 @@ class _Bubble extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(m.time, style: const TextStyle(fontSize: 12, color: Colors.white)),
-                        if (out) ...[const SizedBox(width: 3), Icon24(m.read ? Ic.read : Ic.sent, size: 16, color: Colors.white, stroke: 2)],
+                        if (out) ...[const SizedBox(width: 3), Icon24(_mark, size: 16, color: Colors.white, stroke: 2)],
                       ],
                     ),
                   ),
@@ -1689,8 +1786,11 @@ class _Bubble extends StatelessWidget {
           else if (m.file != null)
             Stack(
               children: [
-                Padding(padding: const EdgeInsets.only(top: 2, bottom: 16), child: FileBody(m.file!, out: out)),
-                Positioned(right: 0, bottom: 0, child: metaRow),
+                Padding(
+                  padding: EdgeInsets.only(top: 2, bottom: m.text.isEmpty ? 16 : 6),
+                  child: FileBody(m.file!, out: out, remote: m.remote, sending: m.state == Sent.sending ? m.nonce : null),
+                ),
+                if (m.text.isEmpty) Positioned(right: 0, bottom: 0, child: metaRow),
               ],
             )
           else if (m.wave != null)
@@ -1698,13 +1798,16 @@ class _Bubble extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 2, bottom: 4, right: 52),
-                  child: VoiceBody(wave: m.wave!, seconds: m.seconds, audio: m.audio, out: out),
+                  child: VoiceBody(wave: m.wave!, seconds: m.seconds, audio: m.audio, remote: m.remote?.id, out: out),
                 ),
-                Positioned(right: 0, bottom: 0, child: metaRow),
+                if (m.text.isEmpty) Positioned(right: 0, bottom: 0, child: metaRow),
               ],
-            )
-          else
-          Stack(
+            ),
+          // Текст сообщения или подпись к вложению.
+          if (m.text.isNotEmpty || m.photos == null && m.file == null && m.wave == null)
+          Padding(
+            padding: m.photos != null ? const EdgeInsets.fromLTRB(9, 6, 9, 3) : EdgeInsets.zero,
+            child: Stack(
             children: [
               Text.rich(
                 TextSpan(
@@ -1718,6 +1821,7 @@ class _Bubble extends StatelessWidget {
               Positioned(right: 0, bottom: 0, child: metaRow),
             ],
           ),
+          ),
           // Реакция выскакивает под текстом.
           if (reaction != null)
             TweenAnimationBuilder<double>(
@@ -1727,7 +1831,7 @@ class _Bubble extends StatelessWidget {
               curve: Motion.pop,
               builder: (_, s, child) => Transform.scale(scale: s, alignment: Alignment.centerLeft, child: child),
               child: Container(
-                margin: const EdgeInsets.only(top: 5, bottom: 1),
+                margin: EdgeInsets.fromLTRB(m.photos != null ? 6 : 0, 5, 0, m.photos != null ? 5 : 1),
                 padding: const EdgeInsets.fromLTRB(7, 2, 9, 2),
                 decoration: BoxDecoration(color: (out ? p.onAcc : p.text).withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
                 child: Text.rich(
@@ -1754,11 +1858,11 @@ class _Bubble extends StatelessWidget {
                     onTap: () {
                       final a = m.author!;
                       final who = m.senderId != null
-                          ? Contact(a, id: m.senderId)
+                          ? by ?? Contact(a, id: m.senderId)
                           : demoContacts.firstWhere((c) => c.name == a || c.name.startsWith('$a '), orElse: () => Contact(a));
                       Navigator.of(context).push(slideRoute(ProfileScreen(chat: who.chat, messages: const [])));
                     },
-                    child: Padding(padding: const EdgeInsets.only(top: 16, right: 8), child: Avatar(m.author!.characters.first, size: 32)),
+                    child: Padding(padding: const EdgeInsets.only(top: 16, right: 8), child: Avatar(m.author!.characters.first, photo: by?.avatar, size: 32)),
                   ),
                 )
               : const SizedBox(width: 40),
