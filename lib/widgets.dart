@@ -136,47 +136,102 @@ Route<T> revealRoute<T>(Widget page, Offset from) => PageRouteBuilder<T>(
       },
     );
 
-/// Фон выливается из летящего аватара: круг едет вместе с ним из [from] в [to] и растёт,
-/// пока не закроет экран; содержимое проявляется, когда фон уже залил почти всё.
-/// Назад — тем же путём: экран стягивается в аватар, который летит обратно в шапку.
-/// Кривая та же, что у полёта Hero, поэтому центр круга всё время под аватаром.
-Route<T> pourRoute<T>(Widget page, {required Offset from, required Offset to, double radius = 24}) => PageRouteBuilder<T>(
-      transitionDuration: Motion.ms(Prefs.i.still ? 0 : 440),
-      reverseTransitionDuration: Motion.ms(Prefs.i.still ? 0 : 360),
-      pageBuilder: (_, _, _) => page,
-      transitionsBuilder: (context, a, _, child) {
-        final c = CurvedAnimation(parent: a, curve: Curves.fastOutSlowIn, reverseCurve: Curves.fastOutSlowIn.flipped);
-        final show = CurvedAnimation(parent: a, curve: const Interval(.45, 1, curve: Curves.easeOut));
-        final bg = Theme.of(context).scaffoldBackgroundColor;
-        return AnimatedBuilder(
-          animation: c,
-          child: FadeTransition(opacity: show, child: child),
-          builder: (context, child) => c.value >= 1
-              ? child!
-              : ClipPath(
-                  clipper: _Circle(Offset.lerp(from, to, c.value)!, c.value, from: radius, end: to),
-                  child: ColoredBox(color: bg, child: child),
-                ),
-        );
-      },
-    );
+/// Фон профиля набегает пузырьками: они надуваются волной от аватара [from]
+/// до дальнего угла экрана, и содержимое видно только внутри них. Назад волна сдувается в аватар.
+Route<T> foamRoute<T>(Widget page, {required Offset from}) {
+  _Foam? foam;
+  return PageRouteBuilder<T>(
+    transitionDuration: Motion.ms(640),
+    reverseTransitionDuration: Motion.ms(460),
+    pageBuilder: (_, _, _) => page,
+    transitionsBuilder: (context, a, _, child) {
+      final bg = context.pal.bg, size = MediaQuery.sizeOf(context);
+      if (foam?.size != size) foam = _Foam(size, from);
+      return AnimatedBuilder(
+        animation: a,
+        child: FadeTransition(opacity: CurvedAnimation(parent: a, curve: const Interval(.5, 1, curve: Curves.easeOut)), child: child),
+        builder: (context, child) => ClipPath(
+          // Переход закончен — обрезка снята, но дерево то же: страница не теряет состояние.
+          clipBehavior: a.value >= 1 ? Clip.none : Clip.antiAlias,
+          clipper: _FoamClip(foam!, a.value),
+          child: ColoredBox(color: bg, child: child),
+        ),
+      );
+    },
+  );
+}
 
-class _Circle extends CustomClipper<Path> {
-  const _Circle(this.center, this.t, {this.from = 0, this.end});
+/// Раскладка пузырьков: крупные стоят по сетке со сдвигом и вместе закрывают экран без щелей,
+/// мелкие выскакивают чуть впереди волны. Их число не зависит от размера экрана.
+class _Foam {
+  _Foam(this.size, Offset from) {
+    final rnd = math.Random(7);
+    final cell = math.sqrt(size.width * size.height / 80);
+    final cols = (size.width / cell).ceil(), rows = (size.height / cell).ceil();
+    final far = [Offset.zero, Offset(size.width, 0), Offset(0, size.height), Offset(size.width, size.height)]
+        .map((c) => (c - from).distance)
+        .reduce(math.max);
+    void add(Offset at, double r, double lead) {
+      final start = ((at - from).distance / far * .64 + rnd.nextDouble() * .06 - lead).clamp(0.0, 1 - _grow);
+      bubbles.add((at: at, r: r, start: start));
+    }
 
-  final Offset center;
-  final double t, from;
+    for (var y = 0; y < rows; y++) {
+      for (var x = 0; x < cols; x++) {
+        Offset spot(double k) => Offset((x + .5 + (rnd.nextDouble() - .5) * k) * cell, (y + .5 + (rnd.nextDouble() - .5) * k) * cell);
+        // Сдвиг до четверти клетки: до её угла не дальше 1,07 клетки, поэтому радиус от 1,08.
+        add(spot(.5), cell * (1.08 + .3 * rnd.nextDouble()), 0);
+        add(spot(1), cell * (.16 + .3 * rnd.nextDouble()), .1);
+      }
+    }
+  }
 
-  /// Где круг закончит путь; радиус к концу закрывает экран от этой точки.
-  final Offset? end;
+  static const _grow = .3;
+
+  final Size size;
+  final bubbles = <({Offset at, double r, double start})>[];
+
+  /// Надутые к моменту [t] пузырьки; каждый чуть перелетает свой размер и оседает.
+  Iterable<({Offset at, double r})> at(double t) sync* {
+    for (final b in bubbles) {
+      final k = (t - b.start) / _grow;
+      if (k > 0) yield (at: b.at, r: b.r * Curves.easeOutBack.transform(math.min(k, 1)));
+    }
+  }
+}
+
+class _FoamClip extends CustomClipper<Path> {
+  const _FoamClip(this.foam, this.t);
+
+  final _Foam foam;
+  final double t;
 
   @override
   Path getClip(Size size) {
-    final o = end ?? center;
+    final path = Path();
+    if (t >= 1) return path..addRect(Offset.zero & size);
+    for (final b in foam.at(t)) {
+      path.addOval(Rect.fromCircle(center: b.at, radius: b.r));
+    }
+    return path;
+  }
+
+  @override
+  bool shouldReclip(_FoamClip old) => old.t != t || old.foam != foam;
+}
+
+class _Circle extends CustomClipper<Path> {
+  const _Circle(this.center, this.t);
+
+  final Offset center;
+  final double t;
+
+  @override
+  Path getClip(Size size) {
     final far = [Offset.zero, Offset(size.width, 0), Offset(0, size.height), Offset(size.width, size.height)]
-        .map((c) => (c - o).distance)
+        .map((c) => (c - center).distance)
         .reduce(math.max);
-    return Path()..addOval(Rect.fromCircle(center: center, radius: from + (far - from) * t));
+    return Path()..addOval(Rect.fromCircle(center: center, radius: far * t));
   }
 
   @override

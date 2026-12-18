@@ -23,13 +23,9 @@ class ProfileScreen extends StatefulWidget {
   final ChatPreview chat;
   final List<Msg> messages;
 
-  // Раскладка верха: отступ списка, аватар, промежуток и строка имени. По ним переход
-  // знает, куда летит аватар, а имя — откуда уезжает в верхнюю строку.
+  // Раскладка верха: отступ списка, аватар, промежуток и строка имени. По ним имя знает,
+  // откуда уезжает в верхнюю строку.
   static const _top = 60.0, _avatar = 112.0, _gap = 14.0, _nameH = 30.0;
-
-  /// Центр большого аватара на экране, пока профиль не прокручен.
-  static Offset avatarCenter(BuildContext context) =>
-      Offset(MediaQuery.sizeOf(context).width / 2, MediaQuery.paddingOf(context).top + _top + _avatar / 2);
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();

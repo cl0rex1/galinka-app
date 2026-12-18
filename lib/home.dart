@@ -769,6 +769,11 @@ class SlideRoute<T> extends PageRoute<T> {
   @override
   DelegatedTransitionBuilder get delegatedTransition => _under;
 
+  /// Отъезжает только под таким же выезжающим экраном. Под кружками профиля, поиском и
+  /// просмотром фото экран стоит на месте, иначе справа открывается пустая полоса.
+  @override
+  bool canTransitionTo(TransitionRoute<dynamic> nextRoute) => nextRoute is SlideRoute;
+
   @override
   Widget buildTransitions(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) {
     final width = MediaQuery.sizeOf(context).width;

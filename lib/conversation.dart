@@ -554,18 +554,14 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Msg? _at(int fromNewest) => fromNewest >= 0 && fromNewest < _msgs.length ? _msgs[_msgs.length - 1 - fromNewest] : null;
 
   /// Профиль собеседника; «Поиск» в нём возвращает сюда и открывает поиск по чату.
-  /// Аватар в шапке: из его центра выливается фон профиля.
+  /// Аватар в шапке: от его центра идут пузырьки профиля.
   final _avatar = GlobalKey();
 
   Future<void> _profile() async {
     final box = _avatar.currentContext?.findRenderObject() as RenderBox?;
     final size = MediaQuery.sizeOf(context);
     final from = box == null ? Offset(size.width - 32, 60) : box.localToGlobal(box.size.center(Offset.zero));
-    final pick = await Navigator.of(context).push<String>(pourRoute(
-      ProfileScreen(chat: widget.chat, messages: _msgs),
-      from: from,
-      to: ProfileScreen.avatarCenter(context),
-    ));
+    final pick = await Navigator.of(context).push<String>(foamRoute(ProfileScreen(chat: widget.chat, messages: _msgs), from: from));
     if (pick == 'search' && mounted) _search();
   }
 
