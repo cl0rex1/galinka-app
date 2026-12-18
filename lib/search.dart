@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api.dart';
 import 'appearance.dart';
 import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
 import 'empty.dart';
 import 'icons.dart';
+import 'live.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -115,6 +119,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    _typed?.cancel();
     _q.dispose();
     super.dispose();
   }
@@ -132,9 +137,56 @@ class _SearchScreenState extends State<SearchScreen> {
     widget.onOpen(c, focus: focus);
   }
 
+  // Находки сервера: люди и сообщения. Чаты ищутся в уже загруженном списке.
+  Timer? _typed;
+  List<Contact> _people = const [];
+  List<(ChatPreview, Msg)> _found = const [];
+  bool _asking = false;
+  String _asked = '';
+  String? _failed;
+
+  void _ask() {
+    final live = Live.i, q = _q.text.trim();
+    setState(() {});
+    if (live == null || q == _asked) return;
+    _asked = q;
+    _asking = q.length >= 2;
+    _typed?.cancel();
+    if (!_asking) {
+      _people = const [];
+      _found = const [];
+      _failed = null;
+      return;
+    }
+    _typed = Timer(const Duration(milliseconds: 250), () async {
+      List<Contact> people = const [];
+      List<(ChatPreview, Msg)> found = const [];
+      String? failed;
+      try {
+        if (widget.inChat) {
+          final c = widget.chats.single, got = await live.history(c.id!, q: q);
+          found = [for (final m in got.msgs.reversed) (c, m)];
+        } else {
+          (people, found) = await (live.people(q), live.search(q)).wait;
+        }
+      } on ApiError catch (e) {
+        failed = e.message;
+      } on ParallelWaitError {
+        failed = 'Поиск не удался. Проверьте интернет и попробуйте ещё раз.';
+      }
+      if (!mounted || q != _asked) return;
+      setState(() {
+        _people = people;
+        _found = found;
+        _failed = failed;
+        _asking = false;
+      });
+    });
+  }
+
   void _query(String q) {
     _q.value = TextEditingValue(text: q, selection: TextSelection.collapsed(offset: q.length));
-    setState(() {});
+    _ask();
   }
 
   /// Совпадение выделено цветом акцента.
@@ -160,11 +212,12 @@ class _SearchScreenState extends State<SearchScreen> {
     final chats = [for (final c in widget.chats) if (!inChat && q.isNotEmpty && fold(c.name).contains(q)) c];
     // Люди из контактов, с кем ещё нет чата в найденном.
     final people = [
-      for (final k in demoContacts)
-        if (!inChat && q.isNotEmpty && fold(k.name).contains(q) && !chats.any((c) => c.name == k.name)) k,
+      for (final k in Live.i == null ? demoContacts : _people)
+        if (!inChat && q.isNotEmpty && (k.id != null || fold(k.name).contains(q)) && !chats.any((c) => k.id == null ? c.name == k.name : c.person?.id == k.id)) k,
     ];
     final msgs = [
-      if (q.isNotEmpty)
+      if (q.isNotEmpty && Live.i != null) ..._found
+      else if (q.isNotEmpty)
         for (final c in widget.chats)
           for (final m in (widget.messages ?? demoMessages(c)).reversed)
             if (fold(m.text).contains(q)) (c, m),
@@ -175,7 +228,7 @@ class _SearchScreenState extends State<SearchScreen> {
         ? participants(c.members)
         : c.online
         ? 'в сети'
-        : demoContacts.where((k) => k.name == c.name).firstOrNull?.seen ?? 'был(а) недавно';
+        : c.person?.seen ?? demoContacts.where((k) => k.name == c.name).firstOrNull?.seen ?? 'был(а) недавно';
     String? author(ChatPreview c, Msg m) => m.out ? 'Вы' : c.group ? m.author : null;
     Widget header(String s, {Widget? action}) => Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 8, 6),
@@ -192,7 +245,7 @@ class _SearchScreenState extends State<SearchScreen> {
             padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
             child: Row(children: [
               Expanded(
-                child: SearchField(controller: _q, autofocus: true, hint: inChat ? 'Поиск в чате' : 'Поиск', onChanged: (_) => setState(() {})),
+                child: SearchField(controller: _q, autofocus: true, hint: inChat ? 'Поиск в чате' : 'Поиск', onChanged: (_) => _ask()),
               ),
               // «Отмена» въезжает справа вслед за полем, которое сжимается и уступает ей место.
               Builder(builder: (context) {
@@ -251,13 +304,15 @@ class _SearchScreenState extends State<SearchScreen> {
                           ),
                       ],
                     ])
+                  : count == 0 && _asking
+                      ? const SizedBox.expand(key: ValueKey('asking'))
                   : count == 0
                       ? Center(
                           key: const ValueKey('none'),
                           child: EmptyState(
                             Figure.search,
-                            'Ничего не нашлось',
-                            sub: inChat ? 'В этом чате таких слов нет. Попробуйте другое слово' : 'Ищем по чатам, людям и тексту сообщений. Попробуйте другое слово',
+                            _failed == null ? 'Ничего не нашлось' : 'Не получилось поискать',
+                            sub: _failed ?? (inChat ? 'В этом чате таких слов нет. Попробуйте другое слово' : 'Ищем по чатам, людям и тексту сообщений. Попробуйте другое слово'),
                           ),
                         )
                       : ListView(

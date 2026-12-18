@@ -2,17 +2,19 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'api.dart';
 import 'appearance.dart';
 import 'guide.dart';
 import 'home.dart';
+import 'live.dart';
 import 'session.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+/// Один шаг входа: поле и его проверка на месте. Остальное проверяет сервер.
+typedef _Step = ({String key, String label, String hint, String? Function(String) check});
 
-/// Регистрация и вход: сначала почта, потом пароль. При входе можно выбрать QR-код.
-/// ponytail: сервер пока не подключён — вход по почте появится на сервере отдельно.
+/// Регистрация и вход: поля по одному, заполненное сереет и уходит вверх.
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key, required this.register});
 
@@ -23,57 +25,104 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final _email = TextEditingController(), _pass = TextEditingController();
-  final _emailFocus = FocusNode(), _passFocus = FocusNode();
-  bool _second = false, _qr = false;
+  late final List<_Step> _steps = [
+    (
+      key: 'login',
+      label: 'Логин',
+      hint: 'masha_s',
+      check: (v) => RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(v) ? null : 'От 3 до 24 знаков: латинские буквы, цифры и «_»',
+    ),
+    (
+      key: 'pass',
+      label: 'Пароль',
+      hint: widget.register ? 'Не меньше 10 символов' : 'Пароль',
+      check: (v) => v.length >= 10 ? null : widget.register ? 'Пароль не короче 10 символов' : 'Неверный логин или пароль',
+    ),
+    if (widget.register) ...[
+      (key: 'name', label: 'Имя', hint: 'Как вас зовут', check: (v) => v.isEmpty ? 'Напишите имя: его увидят собеседники' : v.length > 40 ? 'Имя не длиннее 40 знаков' : null),
+      (key: 'invite', label: 'Код приглашения', hint: 'Из приглашения', check: (v) => v.isEmpty ? 'Введите код из приглашения' : null),
+    ],
+  ];
+  late final _text = [for (final _ in _steps) TextEditingController()];
+  late final _focus = [for (final _ in _steps) FocusNode()];
+  late final _shake = [for (final _ in _steps) 0];
+  int _i = 0;
+  bool _qr = false, _busy = false;
   String _error = '';
-  int _shakeMail = 0, _shakePass = 0;
+
+  bool get _last => _i == _steps.length - 1;
+
+  /// Логин сервер хранит строчными; в пароле пробелы по краям — часть пароля.
+  String _value(String key) {
+    final i = _steps.indexWhere((s) => s.key == key), v = _text[i].text;
+    return key == 'pass' ? v : key == 'login' ? v.trim().toLowerCase() : v.trim();
+  }
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 700), () => mounted ? _emailFocus.requestFocus() : null);
+    Future.delayed(const Duration(milliseconds: 700), () => mounted ? _focus[_i].requestFocus() : null);
   }
 
   @override
   void dispose() {
-    _email.dispose();
-    _pass.dispose();
-    _emailFocus.dispose();
-    _passFocus.dispose();
+    for (final c in _text) {
+      c.dispose();
+    }
+    for (final f in _focus) {
+      f.dispose();
+    }
     super.dispose();
   }
 
   /// Курсор остаётся в поле с ошибкой: его сразу можно исправить.
-  void _fail(String text) {
+  void _fail(String text, {String? at}) {
     setState(() {
+      if (at != null) _i = _steps.indexWhere((s) => s.key == at);
       _error = text;
-      _second ? _shakePass++ : _shakeMail++;
+      _shake[_i]++;
     });
-    (_second ? _passFocus : _emailFocus).requestFocus();
+    // Поле, к которому вернулись, включается только со следующим кадром.
+    at == null ? _focus[_i].requestFocus() : WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _focus[_i].requestFocus() : null);
   }
 
-  void _submit() {
-    if (!_second) {
-      if (!_emailPattern.hasMatch(_email.text.trim())) return _fail('Проверьте адрес почты');
+  Future<void> _submit() async {
+    if (_busy) return;
+    final wrong = _steps[_i].check(_value(_steps[_i].key));
+    if (wrong != null) return _fail(wrong);
+    if (!_last) {
       setState(() {
-        _second = true;
+        _i++;
         _error = '';
       });
-      Future.delayed(const Duration(milliseconds: 180), () => mounted ? _passFocus.requestFocus() : null);
+      Future.delayed(const Duration(milliseconds: 180), () => mounted ? _focus[_i].requestFocus() : null);
       return;
     }
-    if (_pass.text.length < 10) return _fail(widget.register ? 'Пароль не короче 10 символов' : 'Неверная почта или пароль');
-    Navigator.of(context).pushReplacement(riseRoute(DoneScreen(register: widget.register)));
-  }
-
-  void _backToEmail() {
-    if (!_second) return;
+    if (!Api.configured) return _fail('Эта сборка не подключена к серверу. Можно посмотреть Galinka без входа.');
     setState(() {
-      _second = false;
+      _busy = true;
       _error = '';
     });
-    _emailFocus.requestFocus();
+    try {
+      widget.register
+          ? await Live.register(username: _value('login'), password: _value('pass'), name: _value('name'), invite: _value('invite'))
+          : await Live.signIn(_value('login'), _value('pass'));
+      if (mounted) Navigator.of(context).pushReplacement(riseRoute(DoneScreen(register: widget.register)));
+    } on ApiError catch (e) {
+      // Занятый логин — к логину; остальное — к последнему полю, где человек и стоит.
+      if (mounted) _fail(e.message, at: e.status == 409 ? 'login' : null);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _backTo(int i) {
+    if (_busy || i >= _i) return;
+    setState(() {
+      _i = i;
+      _error = '';
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _focus[i].requestFocus() : null);
   }
 
   @override
@@ -97,18 +146,19 @@ class _AuthScreenState extends State<AuthScreen> {
             Text(widget.register ? 'Регистрация' : 'Вход',
                 style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text)),
             const SizedBox(height: 32),
-            if (!widget.register) ...[
+            // ponytail: QR-код пока нарисован; с настоящим сервером он бы обманывал, поэтому там его нет.
+            if (!widget.register && !Api.configured) ...[
               Segmented(
-                labels: const ['Почта', 'QR-код'],
+                labels: const ['Логин', 'QR-код'],
                 index: _qr ? 1 : 0,
                 onChanged: (i, _) {
                   setState(() => _qr = i == 1);
-                  _qr ? FocusScope.of(context).unfocus() : (_second ? _passFocus : _emailFocus).requestFocus();
+                  _qr ? FocusScope.of(context).unfocus() : _focus[_i].requestFocus();
                 },
               ),
               const SizedBox(height: 28),
             ],
-            Expanded(child: widget.register ? form : _Panes(qr: _qr, mail: form, code: const _QrPane())),
+            Expanded(child: widget.register || Api.configured ? form : _Panes(qr: _qr, mail: form, code: const _QrPane())),
           ]),
         ),
       ),
@@ -117,68 +167,69 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Widget _form(Palette p) {
     const t = Duration(milliseconds: 500);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      // Заполненная почта сереет, уменьшается и уходит вверх: внимание переходит на пароль.
-      GestureDetector(
-        onTap: _backToEmail,
-        child: AnimatedSlide(
-          offset: _second ? const Offset(0, -.12) : Offset.zero,
-          duration: t,
-          curve: Motion.screen,
-          child: AnimatedScale(
-            scale: _second ? .84 : 1,
-            alignment: Alignment.topLeft,
+    // Прокрутка — для маленьких экранов: четыре поля регистрации и клавиатура.
+    return SingleChildScrollView(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final (i, s) in _steps.indexed)
+          AnimatedSize(
             duration: t,
             curve: Motion.screen,
-            child: AnimatedOpacity(
-              opacity: _second ? .42 : 1,
-              duration: t,
-              child: _Shake(
-                _shakeMail,
-                child: _Field(
-                  label: 'Почта',
-                  hint: 'name@gmail.com',
-                  controller: _email,
-                  focus: _emailFocus,
-                  enabled: !_second,
-                  keyboard: TextInputType.emailAddress,
-                  onSubmit: _submit,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-      AnimatedSize(
-        duration: t,
-        curve: Motion.screen,
-        alignment: Alignment.topCenter,
-        child: !_second
-            ? const SizedBox(width: double.infinity)
-            : TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: 1),
-                duration: t,
-                curve: Motion.screen,
-                builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 14 * (1 - v)), child: child)),
-                child: _Shake(
-                  _shakePass,
-                  child: _Field(
-                    label: 'Пароль',
-                    hint: widget.register ? 'Не меньше 10 символов' : 'Пароль',
-                    controller: _pass,
-                    focus: _passFocus,
-                    obscure: true,
-                    onSubmit: _submit,
+            alignment: Alignment.topCenter,
+            child: i > _i
+                ? const SizedBox(width: double.infinity)
+                // Заполненное поле сереет, уменьшается и уходит вверх: внимание переходит на следующее.
+                : GestureDetector(
+                    onTap: () => _backTo(i),
+                    child: AnimatedSlide(
+                      offset: i < _i ? const Offset(0, -.12) : Offset.zero,
+                      duration: t,
+                      curve: Motion.screen,
+                      child: AnimatedScale(
+                        scale: i < _i ? .84 : 1,
+                        alignment: Alignment.topLeft,
+                        duration: t,
+                        curve: Motion.screen,
+                        child: AnimatedOpacity(
+                          opacity: i < _i ? .42 : 1,
+                          duration: t,
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(begin: i == 0 ? 1 : 0, end: 1),
+                            duration: t,
+                            curve: Motion.screen,
+                            builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 14 * (1 - v)), child: child)),
+                            child: _Shake(
+                              _shake[i],
+                              child: _Field(
+                                label: s.label,
+                                hint: s.hint,
+                                controller: _text[i],
+                                focus: _focus[i],
+                                enabled: i == _i,
+                                obscure: s.key == 'pass',
+                                onSubmit: _submit,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-      ),
-      const SizedBox(height: 12),
-      SizedBox(height: 20, child: Text(_error, style: TextStyle(fontSize: 14, color: p.text))),
-      const SizedBox(height: 18),
-      // Кнопка сразу под полями: глаза не прыгают через экран, с клавиатурой она тоже видна.
-      Pill(_second ? (widget.register ? 'Создать аккаунт' : 'Войти') : 'Далее', primary: true, onTap: _submit),
-    ]);
+          ),
+        const SizedBox(height: 12),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 20),
+          child: Text(_error, style: TextStyle(fontSize: 14, color: p.text)),
+        ),
+        const SizedBox(height: 18),
+        // Кнопка сразу под полями: глаза не прыгают через экран, с клавиатурой она тоже видна.
+        Pill(
+          _busy ? (widget.register ? 'Создаём…' : 'Входим…') : !_last ? 'Далее' : widget.register ? 'Создать аккаунт' : 'Войти',
+          primary: true,
+          onTap: _submit,
+        ),
+        const SizedBox(height: 16),
+      ]),
+    );
   }
 }
 
@@ -191,7 +242,6 @@ class _Field extends StatelessWidget {
     required this.onSubmit,
     this.enabled = true,
     this.obscure = false,
-    this.keyboard,
   });
 
   final String label, hint;
@@ -199,7 +249,6 @@ class _Field extends StatelessWidget {
   final FocusNode focus;
   final VoidCallback onSubmit;
   final bool enabled, obscure;
-  final TextInputType? keyboard;
 
   @override
   Widget build(BuildContext context) {
@@ -211,7 +260,7 @@ class _Field extends StatelessWidget {
         focusNode: focus,
         enabled: enabled,
         obscureText: obscure,
-        keyboardType: keyboard,
+        textCapitalization: TextCapitalization.none,
         autocorrect: false,
         // Своё завершение ввода: обычное снимает фокус и прячет клавиатуру ещё до проверки.
         onEditingComplete: onSubmit,
@@ -253,7 +302,7 @@ class _Shake extends StatelessWidget {
   }
 }
 
-/// Панели почты и QR едут вместе с бегунком.
+/// Панели логина и QR едут вместе с бегунком.
 class _Panes extends StatelessWidget {
   const _Panes({required this.qr, required this.mail, required this.code});
 

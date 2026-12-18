@@ -1,25 +1,42 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import 'api.dart';
 import 'appearance.dart';
 import 'home.dart';
+import 'empty.dart';
 import 'icons.dart';
+import 'live.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 class Contact {
-  const Contact(this.name, {this.online = false, this.seen = 'был(а) недавно', this.plus = false});
+  const Contact(this.name, {this.online = false, this.seen = 'был(а) недавно', this.plus = false, this.id, this.username, this.bio = ''});
 
-  final String name, seen;
+  final String name, seen, bio;
+
+  /// Номер на сервере; null — демо-контакт.
+  final String? id, username;
   final bool online, plus;
 
-  String get initials {
-    final w = name.split(' ');
-    return (w.length > 1 ? w[0][0] + w[1][0] : name.substring(0, 2)).toUpperCase();
-  }
+  String get initials => initialsOf(name);
 
   String get status => online ? 'в сети' : seen;
 
-  ChatPreview get chat => ChatPreview(name, initials, '', '', online: online, plus: plus);
+  ChatPreview get chat => ChatPreview(name, initials, '', '', online: online, plus: plus, person: id == null ? null : this);
+
+  // Один и тот же человек из поиска и из чатов — один контакт.
+  @override
+  bool operator ==(Object other) => other is Contact && (id == null ? identical(this, other) : other.id == id);
+  @override
+  int get hashCode => id?.hashCode ?? name.hashCode;
+}
+
+/// Буквы на аватаре: по одной от первых двух слов, у одного слова — две первые.
+String initialsOf(String name) {
+  final w = name.split(RegExp(r'[\s,]+')).where((w) => w.isNotEmpty).toList();
+  return (w.length > 1 ? w[0].characters.first + w[1].characters.first : w.isEmpty ? '?' : w[0].characters.take(2).string).toUpperCase();
 }
 
 // ponytail: демонстрационные контакты, пока клиент не подключён к серверу.
@@ -151,7 +168,7 @@ class ContactsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, online = demoContacts.where((c) => c.online).length;
+    final p = context.pal, all = Live.i?.contacts ?? demoContacts, online = all.where((c) => c.online).length;
     return ListView(
       padding: const EdgeInsets.only(bottom: 110),
       children: [
@@ -167,10 +184,15 @@ class ContactsView extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 16, 8),
-          child: Text('${plural(demoContacts.length, 'контакт', 'контакта', 'контактов')}, $online в сети', style: TextStyle(fontSize: 14, color: p.text2)),
+          child: Text('${plural(all.length, 'контакт', 'контакта', 'контактов')}, $online в сети', style: TextStyle(fontSize: 14, color: p.text2)),
         ),
         ActionRow(Ic.group, 'Новая группа', onTap: onNewGroup),
-        ...contactSections(context, demoContacts, (c) => ContactRow(c, onTap: () => onOpen(c.chat))),
+        if (all.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 64),
+            child: EmptyState(Figure.chat, 'Здесь будут ваши собеседники', sub: 'Найдите человека через «Новый чат»'),
+          ),
+        ...contactSections(context, all, (c) => ContactRow(c, onTap: () => onOpen(c.chat))),
       ],
     );
   }
@@ -199,24 +221,57 @@ class _NewChatState extends State<_NewChat> {
   final _name = TextEditingController();
   String _query = '';
 
+  /// Найденные на сервере; пустой запрос показывает своих собеседников.
+  List<Contact> _people = const [];
+  Timer? _typed;
+  bool _busy = false;
+
+  void _search(String v) {
+    setState(() => _query = v.trim());
+    final live = Live.i;
+    if (live == null) return;
+    _typed?.cancel();
+    _typed = Timer(const Duration(milliseconds: 250), () async {
+      final q = _query;
+      final found = await live.people(q).catchError((_) => const <Contact>[]);
+      if (mounted && q == _query) setState(() => _people = found);
+    });
+  }
+
   @override
   void dispose() {
+    _typed?.cancel();
     _name.dispose();
     super.dispose();
   }
 
-  void _create() {
+  Future<void> _create() async {
     final name = _name.text.trim().isEmpty ? _picked.map((c) => c.name.split(' ').first).join(', ') : _name.text.trim();
-    final words = name.split(RegExp(r'[\s,]+')).where((w) => w.isNotEmpty).toList();
-    final initials = (words.length > 1 ? words[0][0] + words[1][0] : name.substring(0, 2)).toUpperCase();
+    if (Live.i case final live?) {
+      if (_busy) return;
+      _busy = true;
+      try {
+        final chat = await live.group(name.characters.take(70).string, _picked);
+        if (!mounted) return;
+        Navigator.of(context).pop();
+        widget.onOpen(chat);
+      } on ApiError catch (e) {
+        if (mounted) showToast(context, e.message, icon: Ic.info);
+      } finally {
+        _busy = false;
+      }
+      return;
+    }
     Navigator.of(context).pop();
-    widget.onOpen(ChatPreview(name, initials, 'Вы создали группу', 'сейчас', group: true, fresh: true, members: _picked.length + 1));
+    widget.onOpen(ChatPreview(name, initialsOf(name), 'Вы создали группу', 'сейчас', group: true, fresh: true, members: _picked.length + 1));
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final shown = demoContacts.where((c) => c.name.toLowerCase().contains(_query.toLowerCase())).toList();
+    final q = _query.toLowerCase();
+    final own = (Live.i?.contacts ?? demoContacts).where((c) => c.name.toLowerCase().contains(q) || (c.username ?? '').contains(q));
+    final shown = {...own, if (_query.isNotEmpty) ..._people}.toList();
     final title = !_group ? 'Новый чат' : _naming ? 'Название группы' : 'Участники';
     return Column(children: [
       const SizedBox(height: 8),
@@ -341,9 +396,9 @@ class _NewChatState extends State<_NewChat> {
             const SizedBox(width: 8),
             Expanded(
               child: TextField(
-                onChanged: (v) => setState(() => _query = v),
+                onChanged: _search,
                 style: TextStyle(fontSize: 15, color: p.text),
-                decoration: InputDecoration.collapsed(hintText: 'Поиск по контактам', hintStyle: TextStyle(color: p.text2)),
+                decoration: InputDecoration.collapsed(hintText: Live.i == null ? 'Поиск по контактам' : 'Имя или логин', hintStyle: TextStyle(color: p.text2)),
               ),
             ),
           ]),
