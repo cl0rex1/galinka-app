@@ -5,16 +5,19 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import 'api.dart';
 import 'appearance.dart';
 import 'icons.dart';
+import 'live.dart';
+import 'media.dart';
 import 'theme.dart';
 import 'viewer.dart';
 import 'widgets.dart';
 
 typedef FileInfo = ({String name, String size});
 
-/// Что выбрали в шторке: фото (номер заглушки или байты снимка) или файл.
-typedef Attachment = ({List<Object>? photos, FileInfo? file});
+/// Что выбрали в шторке: фото (номер заглушки или байты снимка) или файл; [source] — сам файл, у демо его нет.
+typedef Attachment = ({List<Object>? photos, FileInfo? file, PlatformFile? source});
 
 /// 2 КБ, 1,2 МБ — как в Проводнике, с запятой.
 String formatSize(int bytes) {
@@ -38,7 +41,7 @@ const demoFiles = <FileInfo>[
   (name: 'Список покупок.txt', size: '2 КБ'),
 ];
 
-/// Снимок: байты настоящего фото или заглушка — градиент и мягкое «солнце», у каждого номера свои.
+/// Снимок: фото с сервера, байты настоящего фото или заглушка — градиент и мягкое «солнце», у каждого номера свои.
 class Photo extends StatelessWidget {
   const Photo(this.src, {super.key});
 
@@ -47,8 +50,21 @@ class Photo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = src;
-    if (s is Uint8List) return Image.memory(s, fit: BoxFit.cover, cacheWidth: 720, gaplessPlayback: true);
-    final seed = s as int, g = _gradients[seed % _gradients.length], r = math.Random(seed);
+    // Один и тот же Image для своих байтов и для сервера: когда фото уходит, кадр не мигает.
+    if (s is! int) {
+      return Image(
+        image: ResizeImage(s is RemotePhoto ? s.image : MemoryImage(s as Uint8List), width: 720),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => ColoredBox(color: context.pal.line, child: Center(child: Icon24(Ic.image, color: context.pal.text2))),
+        frameBuilder: (_, child, frame, now) => now || frame != null
+            ? child
+            : s is RemotePhoto && s.thumb != null
+            ? Image.memory(s.thumb!, fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true)
+            : ColoredBox(color: context.pal.line),
+      );
+    }
+    final seed = s, g = _gradients[seed % _gradients.length], r = math.Random(seed);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -100,23 +116,116 @@ class PhotoGrid extends StatelessWidget {
   }
 }
 
-class FileBody extends StatelessWidget {
-  const FileBody(this.file, {super.key, required this.out});
+/// Кольцо загрузки с крестиком: касание отменяет.
+class LoadRing extends StatelessWidget {
+  const LoadRing(this.value, {super.key, required this.color, required this.back, this.onCancel, this.size = 42});
 
-  final FileInfo file;
-  final bool out;
+  final double value, size;
+  final Color color, back;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        button: onCancel != null,
+        label: onCancel == null ? 'Загрузка' : 'Отменить отправку',
+        value: '${(value * 100).round()} %',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onCancel,
+          child: Container(
+            width: size,
+            height: size,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(color: back, shape: BoxShape.circle),
+            child: Stack(fit: StackFit.expand, children: [
+              // Первые проценты видны сразу: пустое кольцо похоже на зависшее.
+              TweenAnimationBuilder<double>(
+                tween: Tween(end: math.max(.04, value)),
+                duration: Motion.medium,
+                builder: (_, v, _) => CircularProgressIndicator(value: v, strokeWidth: 2.4, color: color, strokeCap: StrokeCap.round),
+              ),
+              Center(child: Icon24(onCancel == null ? Ic.download : Ic.close, size: 18, color: color)),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// Кольцо отправки сообщения [nonce]; пусто, если отправлять нечего.
+class SendRing extends StatelessWidget {
+  const SendRing(this.nonce, {super.key, required this.color, required this.back, this.size = 42});
+
+  final String? nonce;
+  final Color color, back;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, fg = out ? p.onAcc : p.text;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(
-        width: 42,
-        height: 42,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: out ? p.onAcc : p.acc, shape: BoxShape.circle),
-        child: Icon24(Ic.file, size: 20, color: out ? p.acc : p.onAcc),
-      ),
+    final live = Live.i, progress = live?.progress[nonce];
+    if (progress == null) return const SizedBox();
+    return ValueListenableBuilder(
+      valueListenable: progress,
+      builder: (_, v, _) => LoadRing(v, color: color, back: back, size: size, onCancel: () => live!.cancel(nonce!)),
+    );
+  }
+}
+
+/// Скачать и сохранить, сказав, чем кончилось.
+Future<void> saveRemote(BuildContext context, String id, String name, {void Function(double)? onProgress}) async {
+  String? said;
+  var icon = Ic.check;
+  try {
+    if (await Media.save(id, name, onProgress: onProgress)) said = 'Сохранено';
+  } on ApiError catch (e) {
+    (said, icon) = (e.message, Ic.info);
+  } catch (_) {
+    (said, icon) = ('Не получилось сохранить файл', Ic.info);
+  }
+  if (said != null && context.mounted) showToast(context, said, icon: icon, bottom: 76);
+}
+
+/// Файл: касание скачивает его и спрашивает, куда сохранить. [sending] — nonce файла, который ещё уходит.
+class FileBody extends StatefulWidget {
+  const FileBody(this.file, {super.key, required this.out, this.remote, this.sending});
+
+  final FileInfo file;
+  final bool out;
+  final RemoteFile? remote;
+  final String? sending;
+
+  @override
+  State<FileBody> createState() => _FileBodyState();
+}
+
+class _FileBodyState extends State<FileBody> {
+  double? _got;
+
+  Future<void> _download() async {
+    if (_got != null) return;
+    setState(() => _got = 0);
+    final f = widget.remote!;
+    await saveRemote(context, f.id, f.name, onProgress: (v) => mounted ? setState(() => _got = v) : null);
+    if (mounted) setState(() => _got = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, out = widget.out, file = widget.file, fg = out ? p.onAcc : p.text;
+    final back = out ? p.onAcc : p.acc, front = out ? p.acc : p.onAcc;
+    final Widget icon = _got != null
+        ? LoadRing(_got!, color: front, back: back)
+        : widget.sending != null
+        ? SendRing(widget.sending, color: front, back: back)
+        : Container(
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: back, shape: BoxShape.circle),
+            child: Icon24(widget.remote == null ? Ic.file : Ic.download, size: 20, color: front),
+          );
+    final row = Row(mainAxisSize: MainAxisSize.min, children: [
+      icon,
       const SizedBox(width: 10),
       Flexible(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -125,12 +234,15 @@ class FileBody extends StatelessWidget {
         ]),
       ),
     ]);
+    return widget.remote == null
+        ? row
+        : Semantics(button: true, label: 'Скачать', child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _download, child: row));
   }
 }
 
 /// Шторка по скрепке: галерея с выбором нескольких снимков или недавние файлы.
 Future<Attachment?> showAttach(BuildContext context) {
-  return showGlassSheet<Attachment>(context, scroll: true, safe: true, builder: (_) => const FractionallySizedBox(heightFactor: .7, child: _Attach()),
+  return showGlassSheet<Attachment>(context, scroll: true, safe: true, builder: (_) => _plain ? const _Attach() : const FractionallySizedBox(heightFactor: .7, child: _Attach()),
   );
 }
 
@@ -143,6 +255,9 @@ class _Attach extends StatefulWidget {
 
 /// Галерея телефона есть только на iOS и Android.
 bool get _phone => !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
+
+/// В вебе и на компьютере галереи нет: после входа — две строки вместо нарисованных снимков.
+bool get _plain => Live.i != null && !_phone;
 
 class _AttachState extends State<_Attach> {
   int _tab = 0;
@@ -237,12 +352,23 @@ class _AttachState extends State<_Attach> {
       for (final s in _picked)
         if (s is AssetEntity) ?await s.thumbnailDataWithSize(const ThumbnailSize.square(1440), quality: 88) else s,
     ];
-    if (mounted && photos.isNotEmpty) Navigator.of(context).pop<Attachment>((photos: photos, file: null));
+    if (mounted && photos.isNotEmpty) Navigator.of(context).pop<Attachment>((photos: photos, file: null, source: null));
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    if (_plain) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            _row(p, Ic.image, 'Фото', () => _device(photos: true)),
+            _row(p, Ic.file, 'Файл', () => _device(photos: false)),
+          ]),
+        ),
+      );
+    }
     return Column(children: [
       const SizedBox(height: 8),
       Container(width: 36, height: 4, decoration: BoxDecoration(color: p.line2, borderRadius: BorderRadius.circular(2))),
@@ -280,10 +406,10 @@ class _AttachState extends State<_Attach> {
     if (picked.isEmpty || !mounted) return;
     if (photos) {
       final bytes = [for (final f in picked) await f.readAsBytes()];
-      if (mounted) Navigator.of(context).pop<Attachment>((photos: bytes, file: null));
+      if (mounted) Navigator.of(context).pop<Attachment>((photos: bytes, file: null, source: null));
     } else {
       final f = picked.first, size = await f.length();
-      if (mounted) Navigator.of(context).pop<Attachment>((photos: null, file: (name: f.name, size: size == null ? '' : formatSize(size))));
+      if (mounted) Navigator.of(context).pop<Attachment>((photos: null, file: (name: f.name, size: size == null ? '' : formatSize(size)), source: f));
     }
   }
 
@@ -361,9 +487,10 @@ class _AttachState extends State<_Attach> {
         },
       );
 
-  Widget _files(Palette p) => ListView(key: const ValueKey('files'), children: [
-        InkWell(
-          onTap: () => _device(photos: false),
+  Widget _row(Palette p, String icon, String label, VoidCallback onTap) => Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             child: Row(children: [
@@ -372,22 +499,29 @@ class _AttachState extends State<_Attach> {
                 height: 42,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: p.acc.withValues(alpha: .14), shape: BoxShape.circle),
-                child: Icon24(Ic.file, size: 20, color: p.acc),
+                child: Icon24(icon, size: 20, color: p.acc),
               ),
               const SizedBox(width: 10),
-              Text('Выбрать на устройстве', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.acc)),
+              Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.acc)),
             ]),
           ),
         ),
+      );
+
+  Widget _files(Palette p) => ListView(key: const ValueKey('files'), children: [
+        _row(p, Ic.file, 'Выбрать на устройстве', () => _device(photos: false)),
+        // ponytail: список недавних файлов нарисован; системный выбор и так открывается на недавних.
+        if (Live.i == null) ...[
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 16, 6),
           child: Text('Недавние файлы', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2)),
         ),
         for (final f in demoFiles)
           InkWell(
-            onTap: () => Navigator.of(context).pop<Attachment>((photos: null, file: f)),
+            onTap: () => Navigator.of(context).pop<Attachment>((photos: null, file: f, source: null)),
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9), child: Align(alignment: Alignment.centerLeft, child: FileBody(f, out: false))),
           ),
+        ],
       ]);
 }
 

@@ -14,6 +14,7 @@ abstract final class Ic {
   static const sound = 'M15 5l-5 4H6v6h4l5 4V5ZM18.5 9a4 4 0 0 1 0 6';
   static final at = '${_circle(12, 12, 4)}M16 8v5a2.5 2.5 0 0 0 5 0v-1a9 9 0 1 0-3.5 7.1';
   static const read = 'm2 13 4 4 8-9m-3 8 1 1 8-9';
+  static const download = 'M12 4v11M7 10.5l5 5 5-5M5 19.5h14';
   static const clock = 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 4v4l3 2';
   static const sent = 'm5 13 4 4 10-11';
   static const chats = 'M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4A8 8 0 1 1 20 12Z';

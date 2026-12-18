@@ -35,7 +35,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         kind = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
         up = kind(url.hostname, url.port, timeout=70)  # отметки в потоке событий идут раз в 25 секунд
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        keep = ("Content-Type", "Cookie", "Origin", "User-Agent")
+        keep = ("Content-Type", "Cookie", "Origin", "User-Agent", "Range", "If-None-Match")
         try:
             up.request(self.command, self.path, body or None, {k: self.headers[k] for k in keep if self.headers[k]})
             res = up.getresponse()
@@ -44,7 +44,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             self.send_response(res.status)
             for k, v in res.getheaders():
-                if k.lower() in ("content-type", "set-cookie"):
+                if k.lower() in ("content-type", "set-cookie", "content-length", "content-range", "accept-ranges", "content-disposition", "etag"):
                     self.send_header(k, v)
             self.end_headers()
             while chunk := res.read1(65536):

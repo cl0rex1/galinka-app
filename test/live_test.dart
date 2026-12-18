@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,10 +9,12 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:messenger/api.dart';
 import 'package:messenger/appearance.dart';
+import 'package:messenger/attach.dart';
 import 'package:messenger/auth.dart';
 import 'package:messenger/conversation.dart';
 import 'package:messenger/home.dart';
 import 'package:messenger/live.dart';
+import 'package:messenger/media.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -22,6 +25,10 @@ class FakeServer {
   final messages = <Map<String, dynamic>>[msg('m1', 'u2', 'Привет с сервера', 1)];
   bool online = true, revoked = false;
 
+  /// Загрузки: что пришло. [lost] — столько ответов на части потеряется после приёма.
+  final uploads = <String, List<int>>{};
+  int lost = 0;
+
   static Map<String, dynamic> msg(String id, String from, String body, int minute, {String? nonce}) => {
         'id': id, 'chat_id': 'c1', 'sender_id': from, 'body': body, 'nonce': nonce, 'read_by': 0, 'reactions': <dynamic>[],
         'created_at': DateTime.utc(2026, 1, 2, 10, minute).toIso8601String(),
@@ -31,7 +38,7 @@ class FakeServer {
   void push(Map<String, dynamic> e) => events.add(utf8.encode('data: ${jsonEncode(e)}\n\n'));
 
   http.Client get client => MockClient.streaming((r, body) async {
-        final path = r.url.path, text = await body.bytesToString();
+        final path = r.url.path, raw = await body.toBytes(), text = utf8.decode(raw, allowMalformed: true);
         log.add('${r.method} $path');
         http.StreamedResponse reply(int status, Object? data) => http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(data))), status);
         if (!online) throw http.ClientException('нет сети');
@@ -57,6 +64,22 @@ class FakeServer {
         if (path == '/api/chats/c1/messages') {
           sent.add(jsonDecode(text) as Map<String, dynamic>);
           return reply(201, {'id': 'mine${sent.length}'});
+        }
+        if (path == '/api/chats/c1/uploads') {
+          final id = 'f${uploads.length + 1}';
+          uploads[id] = [];
+          return reply(201, {'id': id, 'offset': 0});
+        }
+        if (path.startsWith('/api/uploads/')) {
+          final id = r.url.pathSegments[2], got = uploads[id]!;
+          if (r.method == 'GET') return reply(200, {'id': id, 'offset': got.length, 'file': null});
+          if (r.method == 'PUT') {
+            if (r.url.queryParameters['offset'] != '${got.length}') return reply(409, {'error': 'Не с того места', 'offset': got.length});
+            got.addAll(raw);
+            if (lost > 0 && lost-- > 0) throw http.ClientException('ответ потерялся');
+            return reply(200, {'offset': got.length});
+          }
+          return reply(201, {'id': id});
         }
         return reply(200, {'ok': true});
       });
@@ -187,6 +210,71 @@ void main() {
     await settle(t, 3);
     expect(seen, 'Свежее');
     await finish(t);
+  });
+
+  testWidgets('файлы: потерянный ответ не портит загрузку, отмена убирает сообщение', (t) async {
+    final server = await start(t, const SizedBox());
+    await signIn(t);
+    final live = Live.i!, big = Uint8List.fromList(List.generate(700 * 1024, (i) => i % 251)), small = Uint8List.fromList([1, 2, 3]);
+    Outgoing file(Uint8List b) => Outgoing('а.bin', 'application/octet-stream', b, asFile: true);
+    server.lost = 1;
+    live.post('c1', const Msg('Подпись', ''), [file(big), file(small)]);
+    await settle(t, 60);
+    expect(server.uploads['f1'], big);
+    expect(server.uploads['f2'], small);
+    expect(server.sent.single, containsPair('fileIds', ['f1', 'f2']));
+    expect(server.sent.single, containsPair('album', true));
+    expect(server.sent.single['body'], 'Подпись');
+
+    server.online = false;
+    final m = live.post('c1', const Msg('', ''), [file(big)]);
+    live.cancel(m.nonce!);
+    server.online = true;
+    await settle(t, 60);
+    expect(server.sent, hasLength(1));
+    expect(live.outbox['c1'], isEmpty);
+    await finish(t);
+  });
+
+  testWidgets('альбом с сервера — одна строка с подписью', (t) async {
+    final server = await start(t, const SizedBox());
+    Map<String, dynamic> photo(String id, String body, int minute) => {
+          ...FakeServer.msg(id, 'u2', body, minute),
+          'album_id': 'a1',
+          'file': {'id': 'p$id', 'name': 'Фото.jpg', 'mime': 'image/jpeg', 'size': 10},
+        };
+    server.messages.addAll([photo('m2', '', 2), photo('m3', 'Закат', 3)]);
+    await signIn(t);
+    await t.pumpWidget(AppearanceHost(appearance: await Appearance.load(), builder: (_, p) => MaterialApp(home: ConversationScreen(chat: Live.i!.chats.single))));
+    await settle(t);
+    expect(find.byType(PhotoGrid), findsOneWidget);
+    expect(t.widget<PhotoGrid>(find.byType(PhotoGrid)).photos, hasLength(2));
+    expect(find.textContaining('Закат', findRichText: true), findsOneWidget);
+    await finish(t);
+  });
+
+  testWidgets('скачивание заканчивается: и удачное, и нет', (t) async {
+    Api.server = 'http://galinka.test';
+    Api.client = MockClient((_) async => http.Response('', 404));
+    addTearDown(() => Api.server = '');
+    Object? failed;
+    await t.runAsync(() => Media.bytes('/files/нет').timeout(const Duration(seconds: 5)).then<void>((_) {}, onError: (Object e) {
+          failed = e;
+        }));
+    expect(failed, isNotNull);
+    expect(failed, isNot(isA<TimeoutException>()));
+  });
+
+  test('из JPEG уходит описание съёмки, поворот остаётся', () {
+    final tiff = [...ascii.encode('II'), 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, ...ascii.encode('GPS 55.75')];
+    final exif = [...ascii.encode('Exif'), 0, 0, ...tiff], size = exif.length + 2;
+    final rest = [0xff, 0xdb, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9, 9, 0xff, 0xd9];
+    final clean = withoutPlace(Uint8List.fromList([0xff, 0xd8, 0xff, 0xe1, size >> 8, size & 255, ...exif, ...rest]));
+    expect(String.fromCharCodes(clean), isNot(contains('GPS')));
+    expect(clean.sublist(clean.length - rest.length), rest);
+    // Заново очищенный снимок не меняется: записанный поворот читается обратно.
+    expect(clean.length, greaterThan(rest.length + 2));
+    expect(withoutPlace(clean), clean);
   });
 
   testWidgets('отозванный сеанс выводит из аккаунта', (t) async {

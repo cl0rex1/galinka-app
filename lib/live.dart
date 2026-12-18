@@ -11,7 +11,9 @@ import 'attach.dart';
 import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
+import 'media.dart';
 import 'prefs.dart';
+import 'voice.dart';
 
 /// Настоящие чаты: вход, список и сообщения с сервера. [i] — null, пока человек не вошёл (или выбрал «Без входа»):
 /// тогда экраны показывают демо-данные.
@@ -102,6 +104,7 @@ class Live extends ChangeNotifier {
     for (final k in ['me_name', 'me_login', 'me_about']) {
       Prefs.i.set(k, '');
     }
+    unawaited(Media.clear()); // выход не ждёт диска
     await _prefs.remove(_accountKey).catchError((_) {});
     if (!kIsWeb) await _secure.delete(key: _tokenKey).catchError((_) {});
   }
@@ -136,17 +139,27 @@ class Live extends ChangeNotifier {
       ..set('me_about', a['bio'] as String? ?? Prefs.i.get<String>('me_about'));
   }
 
-  Future<void> saveMe(Json fields) async {
-    final a = await call('PATCH', '/me', body: fields) as Json;
+  Future<void> saveMe(Json fields) async => _updateMe(await call('PATCH', '/me', body: fields) as Json);
+
+  /// Своя аватарка; null — убрать.
+  Future<void> setAvatar(Uint8List? photo) async => _updateMe(
+      await (photo == null ? call('DELETE', '/me/avatar') : _guard(() => Api.form('/me/avatar', photo, 'avatar.png'))) as Json);
+
+  Future<void> _updateMe(Json a) async {
+    if (_stopped) return;
     me.addAll(a);
-    await _prefs.setString(_accountKey, jsonEncode(me));
     _showMe(me);
+    notifyListeners();
+    await _prefs.setString(_accountKey, jsonEncode(me));
   }
 
   /// Запрос от имени вошедшего: отозванный сеанс возвращает ко входу.
-  Future<dynamic> call(String method, String path, {Map<String, String>? query, Object? body}) async {
+  Future<dynamic> call(String method, String path, {Map<String, String>? query, Object? body, Duration wait = const Duration(seconds: 20)}) =>
+      _guard(() => Api.call(method, path, query: query, body: body, wait: wait));
+
+  Future<dynamic> _guard(Future<dynamic> Function() ask) async {
     try {
-      return await Api.call(method, path, query: query, body: body);
+      return await ask();
     } on ApiError catch (e) {
       if (e.status == 401) _expired();
       rethrow;
@@ -199,6 +212,8 @@ class Live extends ChangeNotifier {
       case 'connected':
         offline = false;
         _flush();
+        // Имя или фото могли сменить на другом устройстве.
+        call('GET', '/me').then((a) => _updateMe(a as Json)).catchError((_) {});
       case 'message' when chat != null:
         _stopTyping(chat);
     }
@@ -262,6 +277,7 @@ class Live extends ChangeNotifier {
       last == null ? 'Сообщений пока нет' : last['sender_id'] == myId && !saved ? 'Вы: $text' : text,
       shortTime(DateTime.parse((last ?? c)['created_at'] as String)),
       id: c['id'] as String,
+      avatar: (c['avatar'] ?? peer?['avatar']) as String?,
       unread: c['unread'] as int? ?? 0,
       mention: (c['unread_mentions'] as int? ?? 0) > 0,
       pinned: c['pinned'] == true,
@@ -283,6 +299,7 @@ class Live extends ChangeNotifier {
         u['name'] as String,
         id: u['id'] as String,
         username: u['username'] as String?,
+        avatar: u['avatar'] as String?,
         bio: u['bio'] as String? ?? '',
         online: u['seen'] == 'online',
         seen: seenText(u['seen'] as String?),
@@ -300,7 +317,7 @@ class Live extends ChangeNotifier {
 
   Msg message(Json m) {
     final reply = m['reply'] as Json?, sender = m['sender'] as Json, file = m['file'] as Json?, at = DateTime.parse(m['created_at'] as String).toLocal();
-    final body = m['body'] as String? ?? '', poll = m['poll'] as Json?;
+    final body = m['body'] as String? ?? '', poll = m['poll'] as Json?, media = _media(file);
     String? author(Json s) => s['id'] == myId ? null : s['name'] as String;
     return Msg(
       poll != null ? 'Опрос: ${poll['question']}' : body,
@@ -314,12 +331,44 @@ class Live extends ChangeNotifier {
       edited: m['edited_at'] != null,
       forwardFrom: m['forwarded_from'] as String?,
       reply: reply == null ? null : Msg(_preview(reply), '', id: reply['id'] as String, author: author(reply['sender'] as Json)),
-      // ponytail: вложения пока строкой с именем и размером; снимки и голосовые — вместе с загрузкой файлов.
-      file: file == null || body.isNotEmpty ? null : (name: file['name'] as String, size: formatSize(file['size'] as int? ?? 0)),
+      album: m['album_id'] as String?,
+      photos: media.photos,
+      file: media.file,
+      remote: media.remote,
+      wave: media.wave,
+      seconds: media.seconds,
       reactions: [
         for (final r in (m['reactions'] as List? ?? const []).cast<Json>()) (emoji: r['emoji'] as String, count: r['count'] as int, mine: r['mine'] == true),
       ],
     );
+  }
+
+  /// Вложение: снимок, голосовое или файл. Видео и кружки пока показываются файлом.
+  static ({List<Object>? photos, FileInfo? file, RemoteFile? remote, List<double>? wave, int seconds}) _media(Json? f) {
+    if (f == null) return (photos: null, file: null, remote: null, wave: null, seconds: 0);
+    final id = f['id'] as String, name = f['name'] as String, mime = f['mime'] as String? ?? '', size = f['size'] as int? ?? 0;
+    final remote = (id: id, name: name, size: size), shown = f['as_file'] != true;
+    if (shown && mime.startsWith('image/')) {
+      final thumb = f['thumb'] as String?;
+      final small = thumb == null ? null : base64Decode(thumb.substring(thumb.indexOf(',') + 1));
+      return (photos: [RemotePhoto(id, name: name, thumb: small)], file: null, remote: remote, wave: null, seconds: 0);
+    }
+    if (shown && mime.startsWith('audio/') && name.startsWith('Голосовое-')) {
+      // Громкость сервер отдаёт числами 0…31. Длины не отдаёт: считаем по размеру (64 кбит/с), точную скажет проигрыватель.
+      final bars = [for (final v in f['waveform'] as List? ?? const []) (v as num) / 31];
+      return (photos: null, file: null, remote: remote, wave: bars.isEmpty ? List.filled(36, .2) : compressWave(bars), seconds: math.max(1, (size / 8000).round()));
+    }
+    return (photos: null, file: (name: name, size: formatSize(size)), remote: remote, wave: null, seconds: 0);
+  }
+
+  /// Вложения чата для профиля, новые сверху: `media`, `file` или `voice`.
+  /// ponytail: последние 60; листание по `cursor` — когда кому-то понадобится дальше.
+  Future<List<Msg>> attachments(String chat, String type) async {
+    final r = await call('GET', '/chats/$chat/media', query: {'type': type}) as Json;
+    return [
+      for (final x in (r['items'] as List).cast<Json>())
+        if (_media(x['file'] as Json?) case final a) Msg('', '', id: x['id'] as String, photos: a.photos, file: a.file, remote: a.remote, wave: a.wave, seconds: a.seconds),
+    ];
   }
 
   /// Страница истории, старые сверху. [before] — всё, что раньше этого сообщения; [through] — всё от него до конца.
@@ -333,11 +382,22 @@ class Live extends ChangeNotifier {
   final outbox = <String, List<Msg>>{};
   final _sending = <String>{};
 
-  Msg send(String chat, String text, {Msg? reply}) {
-    final at = DateTime.now();
-    final m = Msg(text, clock(at), at: at, nonce: _uuid(), reply: reply, state: Sent.sending);
+  /// Что приложено к неотправленному и какая доля уже ушла — по nonce.
+  final _files = <String, List<Outgoing>>{};
+  final progress = <String, ValueNotifier<double>>{};
+
+  Msg send(String chat, String text, {Msg? reply}) => post(chat, Msg(text, '', reply: reply));
+
+  /// Отправить сообщение, с вложениями или без: оно сразу встаёт в ленту и уходит само.
+  Msg post(String chat, Msg draft, [List<Outgoing> files = const []]) {
+    final at = DateTime.now(), nonce = _uuid();
+    final m = draft.copyWith(time: clock(at), at: at, nonce: nonce, state: Sent.sending);
+    if (files.isNotEmpty) {
+      _files[nonce] = files;
+      progress[nonce] = ValueNotifier(0);
+    }
     (outbox[chat] ??= []).add(m);
-    unawaited(_drain(chat));
+    unawaited(_drain(chat, files: files.isNotEmpty));
     return m;
   }
 
@@ -347,22 +407,96 @@ class Live extends ChangeNotifier {
     if (i < 0) return;
     box![i] = box[i].copyWith(state: Sent.sending);
     _events.add({'type': 'sending', 'chatId': chat, 'nonce': m.nonce});
-    unawaited(_drain(chat));
+    unawaited(_drain(chat, files: _files.containsKey(m.nonce)));
   }
 
-  void drop(String chat, Msg m) => outbox[chat]?.removeWhere((x) => x.nonce == m.nonce);
+  void drop(String chat, Msg m) {
+    outbox[chat]?.removeWhere((x) => x.nonce == m.nonce);
+    _files.remove(m.nonce);
+  }
 
-  void _flush() => [...outbox.keys].forEach(_drain);
+  /// Остановить загрузку и убрать сообщение.
+  void cancel(String nonce) {
+    for (final MapEntry(key: chat, value: box) in outbox.entries) {
+      final m = box.where((x) => x.nonce == nonce).firstOrNull;
+      if (m == null) continue;
+      for (final f in _files[nonce] ?? const <Outgoing>[]) {
+        if (f.uploadId != null && f.fileId == null) call('DELETE', '/uploads/${f.uploadId}').catchError((_) {});
+      }
+      drop(chat, m);
+      _events.add({'type': 'dropped', 'chatId': chat, 'nonce': nonce});
+      return;
+    }
+  }
+
+  void _flush() {
+    for (final chat in [...outbox.keys]) {
+      _drain(chat);
+      _drain(chat, files: true);
+    }
+  }
+
+  /// Загрузить то, что ещё не загружено; вернуть номера файлов. null — отправку тем временем отменили.
+  Future<List<String>?> _upload(String chat, String nonce) async {
+    final files = _files[nonce];
+    if (files == null) return null;
+    final total = files.fold(0, (n, f) => n + f.bytes.length);
+    var before = 0;
+    for (final f in files) {
+      final size = f.bytes.length, part = size <= 4 * 1024 * 1024 ? 256 * 1024 : 2 * 1024 * 1024;
+      while (f.fileId == null) {
+        if (_stopped || _files[nonce] == null) return null;
+        try {
+          var at = 0;
+          if (f.uploadId == null) {
+            final meta = f.type.startsWith('image/') && !f.asFile ? await photoMeta(f.bytes) : null;
+            f.uploadId = (await call('POST', '/chats/$chat/uploads', body: {'name': f.name, 'type': f.type, 'size': size, ...?meta}) as Json)['id'] as String;
+          } else {
+            final had = await call('GET', '/uploads/${f.uploadId}') as Json;
+            at = had['offset'] as int;
+            if (had['file'] != null) f.fileId = f.uploadId;
+          }
+          while (at < size && f.fileId == null) {
+            if (_stopped || _files[nonce] == null) return null;
+            final chunk = Uint8List.sublistView(f.bytes, at, math.min(size, at + part));
+            at = (await call('PUT', '/uploads/${f.uploadId}', query: {'offset': '$at'}, body: chunk, wait: const Duration(seconds: 60)) as Json)['offset'] as int;
+            progress[nonce]?.value = (before + at) / total;
+          }
+          if (f.fileId == null) {
+            final done = await call('POST', '/uploads/${f.uploadId}/finish', query: {if (f.asFile) 'asFile': '1'}, body: const {}, wait: const Duration(seconds: 90)) as Json;
+            f.fileId = done['id'] as String;
+          }
+        } on ApiError catch (e) {
+          // 409 — часть уже дошла, хотя ответ потерялся: спросим, докуда. 404 — начатое устарело: начнём заново.
+          if (e.status == 404 && f.uploadId != null) {
+            f.uploadId = null;
+          } else if (e.status != 409) {
+            rethrow;
+          }
+        }
+      }
+      if (f.type.startsWith('image/') && !f.asFile) Media.sent(f.fileId!, f.bytes);
+      before += size;
+    }
+    return [for (final f in files) f.fileId!];
+  }
 
   /// Сообщения чата уходят по одному, в порядке написания. Повтор безопасен: сервер узнаёт сообщение по nonce.
-  Future<void> _drain(String chat) async {
-    if (!_sending.add(chat)) return;
+  /// Вложения идут своей очередью: большой файл не держит текст, написанный после него.
+  Future<void> _drain(String chat, {bool files = false}) async {
+    final lane = files ? '$chat/files' : chat;
+    if (!_sending.add(lane)) return;
     try {
       while (!_stopped) {
-        final m = outbox[chat]?.where((x) => x.state == Sent.sending).firstOrNull;
+        final m = outbox[chat]?.where((x) => x.state == Sent.sending && _files.containsKey(x.nonce) == files).firstOrNull;
         if (m == null) return;
         try {
-          final r = await call('POST', '/chats/$chat/messages', body: {'body': m.text, 'nonce': m.nonce, 'replyTo': ?m.reply?.id}) as Json;
+          final ids = files ? await _upload(chat, m.nonce!) : null;
+          if (files && ids == null) continue;
+          final r = await call('POST', '/chats/$chat/messages', body: {'body': m.text, 'nonce': m.nonce, 'replyTo': ?m.reply?.id,
+            'fileIds': ?ids,
+            if (ids != null && ids.length > 1) 'album': true,
+          }) as Json;
           drop(chat, m);
           if (!_stopped) _events.add({'type': 'sent', 'chatId': chat, 'nonce': m.nonce, 'id': r['id']});
         } on ApiError catch (e) {
@@ -374,12 +508,19 @@ class Live extends ChangeNotifier {
             continue;
           }
           final box = outbox[chat]!, i = box.indexWhere((x) => x.nonce == m.nonce);
-          if (i >= 0) box[i] = box[i].copyWith(state: Sent.failed);
+          if (i < 0) continue; // отменили, пока шёл запрос
+          box[i] = box[i].copyWith(state: Sent.failed);
+          // Загруженное, но не отправленное сервер со временем убирает: повтор загрузит заново.
+          if (e.status == 404) {
+            for (final f in _files[m.nonce] ?? const <Outgoing>[]) {
+              f.uploadId = f.fileId = null;
+            }
+          }
           _events.add({'type': 'failed', 'chatId': chat, 'nonce': m.nonce, 'error': e.message});
         }
       }
     } finally {
-      _sending.remove(chat);
+      _sending.remove(lane);
     }
   }
 

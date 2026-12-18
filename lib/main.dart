@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -114,7 +115,16 @@ class GalinkaApp extends StatelessWidget {
           listenable: Prefs.i,
           builder: (context, _) {
             final mq = MediaQuery.of(context);
-            return MediaQuery(data: mq.copyWith(disableAnimations: mq.disableAnimations || Prefs.i.reduceMotion), child: child!);
+            // Значки строки состояния — под тему; экран просмотра фото ставит свои и возвращает эти, когда закрыт.
+            final dark = p.brightness == Brightness.dark;
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.transparent,
+                systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+              ),
+              child: MediaQuery(data: mq.copyWith(disableAnimations: mq.disableAnimations || Prefs.i.reduceMotion), child: child!),
+            );
           },
         ),
         home: signedIn ? const HomeScreen() : IntroScreen(firstLaunch: firstLaunch, ready: ready, onSeen: onIntroSeen),

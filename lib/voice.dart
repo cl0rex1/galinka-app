@@ -10,8 +10,10 @@ import 'package:record/record.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'api.dart';
 import 'appearance.dart';
 import 'icons.dart';
+import 'media.dart';
 import 'prefs.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -117,7 +119,7 @@ class WavePainter extends CustomPainter {
 
 /// Голосовое в пузыре: кнопка, волна, время и скорость. Волна закрашивается по ходу; касание или протяжка по волне — перемотка.
 class VoiceBody extends StatefulWidget {
-  const VoiceBody({super.key, required this.wave, required this.seconds, required this.out, this.audio});
+  const VoiceBody({super.key, required this.wave, required this.seconds, required this.out, this.audio, this.remote});
 
   final List<double> wave;
   final int seconds;
@@ -125,6 +127,9 @@ class VoiceBody extends StatefulWidget {
 
   /// Запись; без неё (демо) голосовое «играет» по таймеру.
   final String? audio;
+
+  /// Номер записи на сервере: скачивается, когда её включили.
+  final String? remote;
 
   @override
   State<VoiceBody> createState() => _VoiceBodyState();
@@ -154,13 +159,15 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
   @override
   void initState() {
     super.initState();
-    final a = widget.audio;
-    if (a == null) return;
+    if (widget.audio case final a?) _open(a);
+  }
+
+  void _open(String a) {
     _player = AudioPlayer()
       ..setReleaseMode(ReleaseMode.stop)
       ..setSource(kIsWeb ? UrlSource(a) : DeviceFileSource(a));
     // У записи из браузера длины в файле может не быть — тогда берём ту, что намерили при записи.
-    _player!.onDurationChanged.listen((d) => _length = d);
+    _player!.onDurationChanged.listen((d) => mounted ? setState(() => _length = d) : null);
     // События приходят и после dispose — отсюда проверки mounted.
     _player!.onPositionChanged.listen((pos) => mounted ? _c.value = (pos.inMilliseconds / _total.inMilliseconds).clamp(0.0, 1.0) : null);
     _player!.onPlayerStateChanged.listen((st) => mounted ? setState(() => _playing = st == PlayerState.playing) : null);
@@ -179,7 +186,37 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
     super.dispose();
   }
 
+  bool _loading = false;
+
+  /// Скачать запись и сразу включить с того места, куда перемотали.
+  Future<void> _fetch() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      final a = await Media.audio(widget.remote!);
+      if (!mounted) return;
+      final from = _c.value;
+      _open(a);
+      await _player!.resume();
+      if (_speed != 1) await _player!.setPlaybackRate(_speed);
+      if (from > 0) await _player!.seek(_total * from);
+    } on ApiError catch (e) {
+      if (mounted) showToast(context, e.message, icon: Ic.info, bottom: 76);
+    } catch (_) {
+      if (mounted) showToast(context, 'Голосовое не включилось', icon: Ic.info, bottom: 76);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Длина на экране: точная, когда запись открыта, до того — присланная.
+  int get _seconds => _length > Duration.zero ? math.max(1, (_length.inMilliseconds / 1000).round()) : widget.seconds;
+
   void _toggle() {
+    if (_player == null && widget.remote != null) {
+      _fetch();
+      return;
+    }
     final pl = _player;
     if (pl == null) return _c.isAnimating ? _c.stop() : _c.forward().ignore();
     if (_playing) return pl.pause().ignore();
@@ -230,7 +267,9 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
               child: AnimatedSwitcher(
                 duration: Motion.fast,
                 transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                child: Icon24(_on ? Ic.pause : Ic.play, key: ValueKey(_on), size: 20, color: onFg, stroke: 2.2),
+                child: _loading
+                    ? SizedBox.square(key: const ValueKey('loading'), dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: onFg))
+                    : Icon24(_on ? Ic.pause : Ic.play, key: ValueKey(_on), size: 20, color: onFg, stroke: 2.2),
               ),
             ),
             ),
@@ -252,7 +291,7 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
           ),
           Row(mainAxisSize: MainAxisSize.min, children: [
             Text(
-              formatSeconds(_on || _c.value > 0 ? (widget.seconds * _c.value).floor() : widget.seconds),
+              formatSeconds(_on || _c.value > 0 ? (_seconds * _c.value).floor() : _seconds),
               style: TextStyle(fontSize: 12, color: meta, fontFeatures: const [FontFeature.tabularFigures()]),
             ),
             // Скорость появляется, когда голосовое начали слушать; касание — 1× → 1,5× → 2×.
