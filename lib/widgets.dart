@@ -126,8 +126,8 @@ Route<T> arriveRoute<T>(Widget page, {bool reduce = false}) => PageRouteBuilder<
 Route<T> foamRoute<T>(Widget page, {required Offset from, bool quick = false}) {
   _Foam? foam;
   return PageRouteBuilder<T>(
-    transitionDuration: Motion.ms(quick ? 480 : 640),
-    reverseTransitionDuration: Motion.ms(quick ? 340 : 460),
+    transitionDuration: Motion.ms(quick ? 480 : 500),
+    reverseTransitionDuration: Motion.ms(quick ? 340 : 380),
     pageBuilder: (_, _, _) => page,
     transitionsBuilder: (context, a, _, child) {
       final bg = context.pal.bg, size = MediaQuery.sizeOf(context);
