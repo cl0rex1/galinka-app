@@ -100,7 +100,7 @@ class _CrashViewState extends State<CrashView> {
                   const Text('Что-то пошло не так', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: fg)),
                   const SizedBox(height: 8),
                   const Text(
-                    'Ошибка записана в журнал. Скопируй отчёт и пришли его — так её быстрее найти.',
+                    'Ошибка записана в журнал. Скопируйте отчёт и пришлите его нам, так мы быстрее её найдём.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 15, height: 1.35, color: fg2),
                   ),

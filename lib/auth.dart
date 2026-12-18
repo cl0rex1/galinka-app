@@ -372,7 +372,7 @@ class _DoneScreenState extends State<DoneScreen> with SingleTickerProviderStateM
                   child: Column(children: [
                     Text(widget.register ? 'Аккаунт создан' : 'Вы вошли', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: p.text)),
                     const SizedBox(height: 4),
-                    Text(widget.register ? 'Осталось пара мелочей' : 'Открываем чаты', style: TextStyle(color: p.text2)),
+                    Text(widget.register ? 'Осталась пара мелочей' : 'Открываем чаты', style: TextStyle(color: p.text2)),
                   ]),
                 ),
               ),
