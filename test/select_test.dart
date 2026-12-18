@@ -18,19 +18,19 @@ void main() {
       builder: (_, p) => MaterialApp(home: ConversationScreen(chat: demoChats[1])),
     ));
     await t.pump(const Duration(seconds: 1));
-    final msg = find.textContaining('гитару', findRichText: true);
+    final msg = find.textContaining('Шашлык', findRichText: true);
     expect(msg, findsWidgets);
     await t.longPress(msg.first);
     await t.pumpAndSettle();
     await t.tap(find.text('Выбрать'));
     await t.pumpAndSettle();
     expect(find.text('Выбрано: 1'), findsOneWidget);
-    await t.tap(find.textContaining('балкона', findRichText: true).first);
+    await t.tap(find.textContaining('угли', findRichText: true).first);
     await t.pump(const Duration(milliseconds: 400));
     expect(find.text('Выбрано: 2'), findsOneWidget);
     await t.tap(find.text('Удалить'));
     await t.pumpAndSettle();
     expect(find.text('Выбрано: 2'), findsNothing);
-    expect(find.textContaining('балкона', findRichText: true), findsNothing);
+    expect(find.textContaining('угли', findRichText: true), findsNothing);
   });
 }

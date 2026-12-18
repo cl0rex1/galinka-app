@@ -166,7 +166,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final msgs = [
       if (q.isNotEmpty)
         for (final c in widget.chats)
-          for (final m in (widget.messages ?? searchableMessages(c)).reversed)
+          for (final m in (widget.messages ?? demoMessages(c)).reversed)
             if (fold(m.text).contains(q)) (c, m),
     ];
     String about(ChatPreview c) => c.saved

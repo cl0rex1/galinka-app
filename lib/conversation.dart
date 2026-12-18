@@ -71,11 +71,15 @@ const _demoWave = [
 const _group = [
   Msg('@кирилл, захвати гитару!', '20:12', author: 'Маша'),
   Msg('Закат с балкона, пока ждём', '20:14', author: 'Маша'),
+  Msg('', '20:14', author: 'Маша', photos: [11]),
   Msg('', '20:15', author: 'Маша', wave: _demoWave, seconds: 14),
   Msg('Уже в чехле, выезжаю через десять минут', '20:19', read: true),
   Msg('Шашлык с меня', '20:30', author: 'Денис'),
   Msg('Калину соберём заодно', '20:31', author: 'Денис'),
   Msg('Беру угли', '20:33', read: true),
+  Msg('Мы уже во дворе', '20:38', author: 'Маша'),
+  Msg('@кирилл, возьми ещё плед', '20:40', author: 'Денис'),
+  Msg('И колонку', '20:41', author: 'Денис'),
 ];
 const _private = [
   Msg('Привет! Как ты?', '18:02', author: 'они'),
@@ -83,31 +87,41 @@ const _private = [
   Msg('Увидимся в субботу?', '18:07', author: 'они'),
 ];
 
-/// Переписка чата. ponytail: все группы делят одну демо-переписку, остальные чаты — одну личную.
+/// Переписки чатов из [demoChats]: последнее сообщение совпадает со строкой в списке (за этим следит тест).
+const _demo = {
+  'Избранное': [Msg('Купить зерновой кофе', '19:10')],
+  'Пятница у Дениса': _group,
+  'Маша Соколова': [..._private, Msg('', '20:36', author: 'они', photos: [4])],
+  'Семья и дача': [
+    Msg('В воскресенье всё в силе?', '17:40', author: 'Мама'),
+    Msg('Да, я на машине, заберу всех', '17:48', author: 'Папа'),
+    Msg('Что привезти?', '17:52', read: true),
+    Msg('Только пирог, остальное есть', '17:58', author: 'Мама'),
+    Msg('пирог будет к семи', '18:04', read: true),
+  ],
+  'Дизайн-кружок': [
+    Msg('Собрала подборку шрифтов с кириллицей', '15:47', author: 'Вера'),
+    Msg('Третий хорош, остальные тесноваты', '16:05', author: 'Илья'),
+    Msg('В среду разберём на встрече', '16:10', author: 'Вера'),
+    Msg('', '16:22', author: 'Илья', wave: _demoWave, seconds: 42),
+  ],
+  'Антон Ким': [
+    Msg('Макеты посмотрел, всё понятно', '17:12', author: 'они'),
+    Msg('Пришлёшь исходники?', '17:13', author: 'они'),
+  ],
+  'Неля': [
+    Msg('Кто едет за тортом? Давай монетку', '18:40', author: 'они'),
+    Msg('Я за решку', '18:41', read: true),
+    Msg('Монетка: орёл', '18:42', author: 'они'),
+  ],
+};
+
 /// Пересланное в чаты за этот запуск, по имени чата: появляется, когда чат откроют.
 /// ponytail: живёт до перезапуска; с сервером пересылка станет обычной отправкой.
 final forwarded = <String, List<Msg>>{};
 
-List<Msg> demoMessages(ChatPreview c) => c.fresh
-    ? const []
-    : c.saved
-    ? const [Msg('Купить зерновой кофе', '19:10')]
-    : c.group
-    ? _group
-    : _private;
-
-/// Что искать в чате: у «Пятницы» — вся демо-переписка, у остальных — последнее сообщение из списка.
-List<Msg> searchableMessages(ChatPreview c) => c.name == 'Пятница у Дениса'
-    ? demoMessages(c).where((m) => m.wave == null).toList()
-    : [if (c.last.isNotEmpty && c.status != 'Черновик:') _lastMsg(c)];
-
-/// Последнее сообщение из строки списка: «Вы: …» — своё, «Илья: …» в группе — от Ильи.
-Msg _lastMsg(ChatPreview c) {
-  final i = c.last.indexOf(': '), who = i > 0 ? c.last.substring(0, i) : null, rest = i > 0 ? c.last.substring(i + 2) : c.last;
-  if (who == 'Вы') return Msg(rest, c.time);
-  if (c.group && who != null) return Msg(rest, c.time, author: who);
-  return Msg(c.last, c.time, author: c.name);
-}
+/// ponytail: у остальных чатов (например, открытых из контактов) одна общая личная переписка.
+List<Msg> demoMessages(ChatPreview c) => c.fresh ? const [] : _demo[c.name] ?? _private;
 
 class ConversationScreen extends StatefulWidget {
   const ConversationScreen({super.key, required this.chat, this.focus});
@@ -126,7 +140,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
   double _topH = 0, _bottomH = 0;
   late final _msgs = [...demoMessages(widget.chat), ...?forwarded[widget.chat.name]];
   final _list = GlobalKey<AnimatedListState>();
-  final _input = TextEditingController();
+  /// День переписки из списка чатов; написанное в этом сеансе — всегда «Сегодня».
+  late final _old = {...demoMessages(widget.chat)};
+  String _day(Msg m) => !_old.contains(m) ? 'Сегодня' : switch (widget.chat.time) { 'Вчера' => 'Вчера', 'Пн' => 'Понедельник', _ => 'Сегодня' };
+
+  /// Черновик из списка чатов ждёт в поле ввода.
+  late final _input = TextEditingController(text: widget.chat.status == 'Черновик:' ? widget.chat.last : null);
   final _focus = FocusNode();
   Msg? _reply;
 
@@ -404,7 +423,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _list.currentState!.insertItem(0, duration: Motion.long);
     setState(() => _reply = null);
   }
-  late String? _pin = widget.chat.group && !widget.chat.fresh ? 'сбор в 20:00 на Лесной, 14' : null;
+  late String? _pin = widget.chat.name == 'Пятница у Дениса' ? 'сбор в 20:00 на Лесной, 14' : null;
 
   /// Долгое нажатие или правая кнопка мыши: меню над размытой лентой.
   Future<void> _menu(BuildContext bubbleContext, Msg m, Widget bubble) async {
@@ -507,6 +526,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (i < 0 || text == old.text) return setState(() {});
     final m = old.withText(text);
     _msgs[i] = m;
+    if (_old.remove(old)) _old.add(m);
     final r = _reactions.remove(old);
     if (r != null) _reactions[m] = r;
     if (_pin == old.preview) _pin = m.preview;
@@ -635,7 +655,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   final on = _picked.contains(m);
                   final item = Column(
                     children: [
-                      if (older == null) const _DatePill('Сегодня'),
+                      if (older == null || _day(older) != _day(m)) _DatePill(_day(m)),
                       Padding(
                         key: _rows.putIfAbsent(m, GlobalKey.new),
                         padding: EdgeInsets.only(top: runStart && older != null ? 12 : 3),
