@@ -158,7 +158,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           Navigator.of(context).pop();
           if (focus != null) Future.delayed(const Duration(milliseconds: 360), () => mounted ? _jumpTo(focus) : null);
         },
-      ), from: Offset(MediaQuery.sizeOf(context).width - 40, MediaQuery.paddingOf(context).top + 30), quick: true));
+      ), from: Offset(MediaQuery.sizeOf(context).width - 40, MediaQuery.paddingOf(context).top + 30)));
 
   /// Выбранные сообщения. Пока выбрано хоть одно, касание отмечает сообщение, а внизу вместо поля — действия.
   final _picked = <Msg>{};
