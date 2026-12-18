@@ -53,16 +53,16 @@ void main() {
   });
 
   for (final button in [true, false]) {
-    testWidgets('после ошибки в почте курсор остаётся в поле (${button ? 'кнопка' : 'клавиатура'})', (t) async {
+    testWidgets('после ошибки в логине курсор остаётся в поле (${button ? 'кнопка' : 'клавиатура'})', (t) async {
       await show(t, const AuthScreen(register: true));
-      await t.enterText(find.byType(TextField), 'не почта');
+      await t.enterText(find.byType(TextField), 'не логин');
       button ? await t.tap(find.text('Далее')) : await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pumpAndSettle();
-      expect(find.text('Проверьте адрес почты'), findsOneWidget);
+      expect(find.text('От 3 до 24 знаков: латинские буквы, цифры и «_»'), findsOneWidget);
       expect(t.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
       expect(t.testTextInput.isVisible, isTrue);
       // Верный адрес пускает дальше, к паролю.
-      await t.enterText(find.byType(TextField), 'a@example.com');
+      await t.enterText(find.byType(TextField), 'masha_s');
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pumpAndSettle();
       expect(t.widget<TextField>(find.byType(TextField).last).focusNode!.hasFocus, isTrue);

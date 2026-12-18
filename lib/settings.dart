@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -5,12 +6,14 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'api.dart';
 import 'appearance.dart';
 import 'crash.dart';
 import 'guide.dart';
 import 'home.dart';
 import 'icons.dart';
 import 'intro.dart';
+import 'live.dart';
 import 'prefs.dart';
 import 'session.dart';
 import 'theme.dart';
@@ -74,6 +77,7 @@ class SettingsScreen extends StatelessWidget {
 /// Выход: следующий запуск начнётся со вступления. Сейчас тоже возвращает к нему.
 void _leave(BuildContext context) {
   Session.leave();
+  unawaited(Live.signOut());
   Navigator.of(context).pushAndRemoveUntil(
     riseRoute(IntroScreen(firstLaunch: false, ready: Future.value(), onSeen: () {})),
     (_) => false,
@@ -976,18 +980,44 @@ class _AccountPageState extends State<_AccountPage> {
 
   @override
   void dispose() {
+    _typed?.cancel();
+    _save(); // недопечатанное не теряется, если сразу уйти с экрана
     _name.dispose();
     _login.dispose();
     _about.dispose();
     super.dispose();
   }
 
-  /// Имя пользователя: латиница, цифры и «_», от 5 до 32 знаков.
+  /// Профиль на сервере: правка уходит через секунду после последней буквы.
+  final _live = Live.i;
+  Timer? _typed;
+  String? _refused;
+
+  Future<void> _save() async {
+    final live = _live, me = live?.me;
+    if (live == null || me == null || _loginError != null) return;
+    final fields = {
+      if (_name.text.trim().isNotEmpty && _name.text.trim() != me['name']) 'name': _name.text.trim(),
+      if (_login.text.trim().isNotEmpty && _login.text.trim().toLowerCase() != me['username']) 'username': _login.text.trim().toLowerCase(),
+      if (_about.text.trim() != (me['bio'] ?? s.get<String>('me_about'))) 'bio': _about.text.trim(),
+    };
+    if (fields.isEmpty) return;
+    String? refused;
+    try {
+      await live.saveMe(fields);
+    } on ApiError catch (e) {
+      refused = e.message;
+    }
+    if (mounted) setState(() => _refused = refused);
+  }
+
+  /// Имя пользователя: латиница, цифры и «_», от 5 до 32 знаков; на сервере — от 3 до 24.
   String? get _loginError {
     final v = _login.text;
     if (v.isEmpty) return null;
     if (!RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(v)) return 'Только латинские буквы, цифры и «_»';
-    if (v.length < 5) return 'Не короче 5 знаков';
+    final min = _live == null ? 5 : 3;
+    if (v.length < min) return 'Не короче $min знаков';
     return null;
   }
 
@@ -1007,7 +1037,12 @@ class _AccountPageState extends State<_AccountPage> {
               cursorColor: p.text,
               onChanged: (v) {
                 setState(() {});
-                if (key != 'me_login' || _loginError == null) s.set(key, v.trim());
+                if (_live != null) {
+                  _typed?.cancel();
+                  _typed = Timer(const Duration(seconds: 1), _save);
+                } else if (key != 'me_login' || _loginError == null) {
+                  s.set(key, v.trim());
+                }
               },
               decoration: InputDecoration(
                 isDense: true,
@@ -1028,13 +1063,14 @@ class _AccountPageState extends State<_AccountPage> {
       Center(child: Hero(tag: 'me-avatar', child: _MeAvatar(_name.text, size: 96))),
       const SizedBox(height: 16),
       _Card([
-        field('Имя', _name, 'me_name', hint: 'Как вас зовут', max: 64),
-        field('Имя пользователя', _login, 'me_login', prefix: '@', hint: 'login', error: _loginError, max: 32),
+        field('Имя', _name, 'me_name', hint: 'Как вас зовут', max: _live == null ? 64 : 40),
+        field('Имя пользователя', _login, 'me_login', prefix: '@', hint: 'login', error: _loginError ?? _refused, max: _live == null ? 32 : 24),
         field('О себе', _about, 'me_about', hint: 'Пара слов о себе', maxLines: 3, max: 140),
       ]),
       const _Note('По имени пользователя вас смогут найти и написать, не зная телефона.'),
-      const _ServerNote(),
-      _Card([
+      if (_live == null) const _ServerNote(),
+      // Удалять аккаунт сервер пока не умеет — кнопка появится вместе с этим.
+      if (_live == null) _Card([
         _Nav(Ic.trash, 'Удалить аккаунт', red: true, onTap: () => _confirm(
               context,
               title: 'Удалить аккаунт?',

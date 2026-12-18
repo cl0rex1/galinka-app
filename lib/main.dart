@@ -10,8 +10,10 @@ import 'appearance.dart';
 import 'crash.dart';
 import 'home.dart';
 import 'intro.dart';
+import 'live.dart';
 import 'prefs.dart';
 import 'session.dart';
+import 'widgets.dart';
 
 /// `--dart-define=FORCE_INTRO=true` показывает вступление каждый раз — для проверки.
 const _forceIntro = bool.fromEnvironment('FORCE_INTRO');
@@ -51,6 +53,11 @@ Future<void> main() async {
   if (_frameStats) _measureFrames();
   final prefs = SharedPreferencesAsync();
   final (seen, appearance, signedIn, _) = await (prefs.getBool(_introSeenKey), Appearance.load(), Session.load(), Prefs.load()).wait;
+  if (signedIn && !_forceIntro) await Live.restore();
+  Live.onExpired = () {
+    Session.leave();
+    _navigator.currentState?.pushAndRemoveUntil(riseRoute(IntroScreen(firstLaunch: false, ready: Future.value(), onSeen: () {})), (_) => false);
+  };
   runApp(GalinkaApp(
     appearance: appearance,
     firstLaunch: _forceIntro || !(seen ?? false),
@@ -63,6 +70,9 @@ Future<void> main() async {
 /// Загрузка приложения, пока идёт вступление: база, сеанс, первые чаты.
 /// ponytail: пока грузить нечего; вступление держит минимум четыре сообщения само.
 Future<void> _load() async {}
+
+/// Отозванный сеанс возвращает ко входу с любого экрана.
+final _navigator = GlobalKey<NavigatorState>();
 
 class GalinkaApp extends StatelessWidget {
   const GalinkaApp(
@@ -81,6 +91,7 @@ class GalinkaApp extends StatelessWidget {
     return AppearanceHost(
       appearance: appearance,
       builder: (context, p) => MaterialApp(
+        navigatorKey: _navigator,
         title: 'Galinka',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(

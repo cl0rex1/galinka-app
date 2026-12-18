@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Вошёл ли человек (или выбрал «Без входа»): тогда приложение открывается сразу на чатах.
-/// ponytail: только отметка на устройстве; токен входа появится с сервером (этап 3).
+/// Сам вход — аккаунт, токен и чаты с сервера — живёт в `live.dart`; здесь только отметка.
 abstract final class Session {
   static const _key = 'signed_in';
   static final _prefs = SharedPreferencesAsync();

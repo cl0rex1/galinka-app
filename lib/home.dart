@@ -3,12 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
 
+import 'api.dart';
 import 'appearance.dart';
 import 'contacts.dart';
 import 'hotbar.dart';
 import 'conversation.dart';
 import 'empty.dart';
 import 'icons.dart';
+import 'live.dart';
 import 'prefs.dart';
 import 'search.dart';
 import 'settings.dart';
@@ -41,7 +43,27 @@ class ChatPreview {
     this.group = false,
     this.fresh = false,
     this.members = 14,
+    this.id,
+    this.archived = false,
+    this.person,
+    this.lastId,
+    this.owner = true,
+    this.pin,
   });
+
+  /// Номер чата на сервере; null — демо-чат.
+  final String? id, lastId;
+  final bool archived;
+
+  /// Собеседник личного чата.
+  final Contact? person;
+
+  /// Может закреплять сообщения и удалять чужие: владелец группы или личный чат.
+  final bool owner;
+  final ({String id, String text})? pin;
+
+  /// По чему чат узнают в списках: номер, а у демо — имя.
+  String get key => id ?? name;
 
   final String name, initials, last, time;
   final int unread;
@@ -54,7 +76,12 @@ class ChatPreview {
   /// «печатает…» или «Черновик:» — серым курсивом вместо последнего сообщения.
   final String? status;
 
-  ChatPreview copyWith({int? unread, bool? mention, bool? pinned, bool? muted}) => ChatPreview(
+  ChatPreview copyWith({int? unread, bool? mention, bool? pinned, bool? muted}) => _with(status, unread: unread, mention: mention, pinned: pinned, muted: muted);
+
+  /// Тот же чат с «печатает…» или без него.
+  ChatPreview withStatus(String? status) => _with(status);
+
+  ChatPreview _with(String? status, {int? unread, bool? mention, bool? pinned, bool? muted}) => ChatPreview(
     name,
     initials,
     last,
@@ -71,6 +98,12 @@ class ChatPreview {
     group: group,
     fresh: fresh,
     members: members,
+    id: id,
+    archived: archived,
+    person: person,
+    lastId: lastId,
+    owner: owner,
+    pin: pin,
   );
 }
 
@@ -84,6 +117,17 @@ const demoChats = [
   ChatPreview('Неля', 'НЕ', 'Монетка: орёл', 'Пн'),
 ];
 
+/// Открыть чат на сервере. У человека из поиска чата ещё может не быть — тогда он создаётся.
+Future<void> openChat(BuildContext context, ChatPreview c, {Msg? focus}) async {
+  final nav = Navigator.of(context);
+  try {
+    final chat = Live.i == null || c.id != null ? c : await Live.i!.direct(c.person!);
+    if (nav.mounted) nav.push(slideRoute(ConversationScreen(chat: chat, focus: focus)));
+  } on ApiError catch (e) {
+    if (context.mounted) showToast(context, e.message, icon: Ic.info);
+  }
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -93,8 +137,48 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _filter = 0, _tab = 0;
-  final _chats = [...demoChats];
+  late final _chats = [if (_live == null) ...demoChats];
   final _archived = <ChatPreview>[];
+
+  /// Настоящий вход; null — «Без входа», с демо-чатами.
+  final _live = Live.i;
+
+  @override
+  void initState() {
+    super.initState();
+    _live?.addListener(_sync);
+    if (_live != null) _take(_live.chats);
+  }
+
+  @override
+  void dispose() {
+    _live?.removeListener(_sync);
+    super.dispose();
+  }
+
+  void _sync() => setState(() => _take(_live!.chats));
+
+  void _take(List<ChatPreview> all) {
+    _chats
+      ..clear()
+      ..addAll(all.where((c) => !c.archived));
+    _archived
+      ..clear()
+      ..addAll(all.where((c) => c.archived));
+  }
+
+  /// Настройка чата на сервере. Строка уже изменилась на экране; отказ возвращает её и говорит почему.
+  Future<void> _tell(Future<void> Function(Live) ask) async {
+    final live = _live;
+    if (live == null) return;
+    try {
+      await ask(live);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      _sync();
+      showToast(context, e.message, icon: Ic.info, bottom: 96);
+    }
+  }
 
   /// Закреплённые сверху, остальные в прежнем порядке.
   List<ChatPreview> get _shown => [
@@ -104,13 +188,17 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   /// Открыть чат; новый (из контактов или созданная группа) встаёт в список.
-  void _open(ChatPreview c, {Msg? focus}) {
+  Future<void> _open(ChatPreview c, {Msg? focus}) async {
+    if (_live != null) return openChat(context, c, focus: focus);
     final known = _chats.where((x) => x.name == c.name).firstOrNull;
     if (known == null) setState(() => _chats.insert(0, c));
     Navigator.of(context).push(slideRoute(ConversationScreen(chat: known ?? c, focus: focus)));
   }
 
-  void _put(ChatPreview old, ChatPreview neu) => setState(() => _chats[_chats.indexOf(old)] = neu);
+  void _put(ChatPreview old, ChatPreview neu) {
+    final i = _chats.indexWhere((c) => c.key == old.key); // список мог обновиться с сервера
+    if (i >= 0) setState(() => _chats[i] = neu);
+  }
 
   /// Плашка внизу с «Вернуть»: удаление и архив отменяются одним нажатием.
   void _undo(String text, String icon, VoidCallback back) =>
@@ -128,16 +216,23 @@ class _HomeScreenState extends State<HomeScreen> {
       _chats.removeAt(i);
       _archived.insert(0, c);
     });
-    // Чат могли уже вернуть из архива — тогда «Вернуть» ничего не делает.
-    _undo('Чат «${c.name}» в архиве', Ic.archive, () => _archived.remove(c) ? _chats.insert(math.min(i, _chats.length), c) : null);
+    _tell((l) => l.prefs(c, archived: true));
+    // Чат могли уже вернуть из архива — тогда «Вернуть» ничего не делает. Список мог обновиться: ищем по ключу.
+    _undo('Чат «${c.name}» в архиве', Ic.archive, () {
+      final j = _archived.indexWhere((x) => x.key == c.key);
+      if (j < 0) return;
+      _chats.insert(math.min(i, _chats.length), _archived.removeAt(j));
+      _tell((l) => l.prefs(c, archived: false));
+    });
   }
 
   void _unarchive(ChatPreview c) {
     hideToast();
     setState(() {
-      _archived.remove(c);
+      _archived.removeWhere((x) => x.key == c.key);
       _chats.insert(0, c);
     });
+    _tell((l) => l.prefs(c, archived: false));
   }
 
   /// Вправо — «Закрепить», дотянуть — прочитать. Влево — звук и удаление, дотянуть — в архив.
@@ -146,21 +241,32 @@ class _HomeScreenState extends State<HomeScreen> {
     final del = (icon: Ic.trash, label: 'Удалить', bg: p.text, fg: p.bg, onTap: () => _remove(c));
     final arch = (icon: Ic.archive, label: 'В архив', bg: p.acc, fg: p.onAcc, onTap: () => _archive(c));
     return _SwipeRow(
-      key: ValueKey(c.name),
+      key: ValueKey(c.key),
       start: [
-        (icon: Ic.pin, label: c.pinned ? 'Открепить' : 'Закрепить', bg: p.bubbleIn, fg: p.text, onTap: () => _put(c, c.copyWith(pinned: !c.pinned))),
-        (
+        (icon: Ic.pin, label: c.pinned ? 'Открепить' : 'Закрепить', bg: p.bubbleIn, fg: p.text, onTap: () {
+          _put(c, c.copyWith(pinned: !c.pinned));
+          _tell((l) => l.prefs(c, pinned: !c.pinned));
+        }),
+        // Пометить непрочитанным сервер не умеет: остаётся только «Прочитать».
+        if (_live == null || c.unread > 0) (
           icon: Ic.read,
           label: c.unread > 0 ? 'Прочитать' : 'Пометить',
           bg: p.acc,
           fg: p.onAcc,
-          onTap: () => _put(c, c.copyWith(unread: c.unread > 0 ? 0 : 1, mention: false)),
+          onTap: () {
+            _put(c, c.copyWith(unread: c.unread > 0 ? 0 : 1, mention: false));
+            if (c.lastId case final last?) _tell((l) => l.read(c.id!, last));
+          },
         ),
       ],
       end: [
-        (icon: c.muted ? Ic.sound : Ic.mute, label: c.muted ? 'Со звуком' : 'Без звука', bg: p.bubbleIn, fg: p.text, onTap: () => _put(c, c.copyWith(muted: !c.muted))),
+        (icon: c.muted ? Ic.sound : Ic.mute, label: c.muted ? 'Со звуком' : 'Без звука', bg: p.bubbleIn, fg: p.text, onTap: () {
+          _put(c, c.copyWith(muted: !c.muted));
+          _tell((l) => l.prefs(c, muted: !c.muted));
+        }),
         // Крайняя кнопка срабатывает полным свайпом: какая — выбирается в настройках «Чатов».
-        ...Prefs.i.fullSwipeDeletes ? [arch, del] : [del, arch],
+        // Удалить чат целиком сервер пока не умеет — только убрать в архив.
+        ..._live != null ? [arch] : Prefs.i.fullSwipeDeletes ? [arch, del] : [del, arch],
       ],
       child: _ChatRow(c, last: last),
     );
@@ -205,7 +311,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Чаты',
+                          _live?.offline ?? false ? 'Нет связи…' : 'Чаты',
                           style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, letterSpacing: -.6, color: p.text),
                         ),
                       ),
