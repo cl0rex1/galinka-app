@@ -150,15 +150,15 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   /// Поиск по этой переписке: найденное закрывает поиск, лента едет к сообщению.
-  // Поиск открывают из профиля; круг раскрывается из правого верхнего угла, где был профиль.
-  void _search() => Navigator.of(context).push(revealRoute(SearchScreen(
+  // Поиск открывают из профиля; кружки идут из правого верхнего угла, где был профиль.
+  void _search() => Navigator.of(context).push(foamRoute(SearchScreen(
         chats: [widget.chat],
         messages: _msgs,
         onOpen: (_, {focus}) {
           Navigator.of(context).pop();
-          if (focus != null) Future.delayed(const Duration(milliseconds: 300), () => mounted ? _jumpTo(focus) : null);
+          if (focus != null) Future.delayed(const Duration(milliseconds: 360), () => mounted ? _jumpTo(focus) : null);
         },
-      ), Offset(MediaQuery.sizeOf(context).width - 40, MediaQuery.paddingOf(context).top + 30)));
+      ), from: Offset(MediaQuery.sizeOf(context).width - 40, MediaQuery.paddingOf(context).top + 30), quick: true));
 
   /// Выбранные сообщения. Пока выбрано хоть одно, касание отмечает сообщение, а внизу вместо поля — действия.
   final _picked = <Msg>{};
