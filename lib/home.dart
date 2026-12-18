@@ -244,7 +244,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       key: ValueKey(_filter),
                       padding: const EdgeInsets.only(bottom: 110),
                       itemCount: shown.length + (arch ? 1 : 0),
-                      itemBuilder: (_, i) => arch && i == 0 ? _archiveRow() : _row(shown[i - (arch ? 1 : 0)], i == shown.length - (arch ? 0 : 1)),
+                      itemBuilder: (_, i) => arch && i == 0 ? _SwipeRow(key: const ValueKey('archive'), child: _archiveRow()) : _row(shown[i - (arch ? 1 : 0)], i == shown.length - (arch ? 0 : 1)),
                     ),
                   ),
                 ),
@@ -505,7 +505,7 @@ class _SwipeRow extends StatefulWidget {
 
 class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixin {
   static const _slot = 70.0, _deadZone = 28.0;
-  static _SwipeRowState? _opened;
+  static final _opened = ValueNotifier<_SwipeRowState?>(null);
 
   double _dx = 0, _from = 0, _to = 0, _base = 0, _pull = 0;
   bool _armed = false;
@@ -517,11 +517,11 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
   double get _width => context.size?.width ?? 400;
 
   void _settle(double to) {
-    if (to != 0 && _opened != this) {
-      _opened?._settle(0);
-      _opened = this;
+    if (to != 0 && _opened.value != this) {
+      _opened.value?._settle(0);
+      _opened.value = this;
     }
-    if (to == 0 && _opened == this) _opened = null;
+    if (to == 0 && _opened.value == this) _opened.value = null;
     _from = _dx;
     _to = to;
     _c.forward(from: 0);
@@ -565,7 +565,8 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
 
   @override
   void dispose() {
-    if (_opened == this) _opened = null;
+    // Во время снятия дерева соседей перестраивать нельзя — сообщаем им после кадра.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _opened.value == this ? _opened.value = null : null);
     _c.dispose();
     super.dispose();
   }
@@ -617,7 +618,13 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
   @override
   Widget build(BuildContext context) {
     final p = context.pal, left = _dx < 0, acts = left ? widget.end : widget.start, n = acts.length, w = _dx.abs();
-    return GestureDetector(
+    // Касание мимо открытой строки закрывает её, и больше ничего: соседние строки его не слышат.
+    return ValueListenableBuilder(
+      valueListenable: _opened,
+      builder: (context, open, _) => TapRegion(
+      enabled: open == this,
+      onTapOutside: (_) => _settle(0),
+      child: GestureDetector(
       onHorizontalDragStart: _start,
       onHorizontalDragUpdate: _update,
       onHorizontalDragEnd: _release,
@@ -659,7 +666,7 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
                 ),
                 // Открытая строка по нажатию закрывается, а не открывает чат.
                 child: _dx == 0
-                    ? widget.child
+                    ? IgnorePointer(ignoring: open != null && open != this, child: widget.child)
                     : GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => _settle(0),
@@ -669,6 +676,8 @@ class _SwipeRowState extends State<_SwipeRow> with SingleTickerProviderStateMixi
             ),
           ],
         ),
+      ),
+      ),
       ),
     );
   }

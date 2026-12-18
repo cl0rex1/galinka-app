@@ -27,7 +27,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _emailFocus = FocusNode(), _passFocus = FocusNode();
   bool _second = false, _qr = false;
   String _error = '';
-  int _shake = 0;
+  int _shakeMail = 0, _shakePass = 0;
 
   @override
   void initState() {
@@ -44,10 +44,14 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  void _fail(String text) => setState(() {
-        _error = text;
-        _shake++;
-      });
+  /// Курсор остаётся в поле с ошибкой: его сразу можно исправить.
+  void _fail(String text) {
+    setState(() {
+      _error = text;
+      _second ? _shakePass++ : _shakeMail++;
+    });
+    (_second ? _passFocus : _emailFocus).requestFocus();
+  }
 
   void _submit() {
     if (!_second) {
@@ -130,7 +134,7 @@ class _AuthScreenState extends State<AuthScreen> {
               opacity: _second ? .42 : 1,
               duration: t,
               child: _Shake(
-                key: ValueKey(_second ? -1 : _shake),
+                _shakeMail,
                 child: _Field(
                   label: 'Почта',
                   hint: 'name@gmail.com',
@@ -157,7 +161,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 curve: Motion.screen,
                 builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 14 * (1 - v)), child: child)),
                 child: _Shake(
-                  key: ValueKey(_shake),
+                  _shakePass,
                   child: _Field(
                     label: 'Пароль',
                     hint: widget.register ? 'Не меньше 10 символов' : 'Пароль',
@@ -209,7 +213,8 @@ class _Field extends StatelessWidget {
         obscureText: obscure,
         keyboardType: keyboard,
         autocorrect: false,
-        onSubmitted: (_) => onSubmit(),
+        // Своё завершение ввода: обычное снимает фокус и прячет клавиатуру ещё до проверки.
+        onEditingComplete: onSubmit,
         style: TextStyle(fontSize: 22, color: p.text),
         cursorColor: p.text,
         decoration: InputDecoration(
@@ -226,19 +231,23 @@ class _Field extends StatelessWidget {
   }
 }
 
-/// Поле с ошибкой коротко качается из стороны в сторону.
+/// Поле с ошибкой коротко качается из стороны в сторону, когда растёт [count].
+/// Поле при этом не пересоздаётся, иначе оно теряет фокус.
 class _Shake extends StatelessWidget {
-  const _Shake({super.key, required this.child});
+  const _Shake(this.count, {required this.child});
 
+  final int count;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final first = key == const ValueKey(0) || key == const ValueKey(-1);
     return TweenAnimationBuilder<double>(
-      tween: Tween(begin: first ? 1 : 0, end: 1),
+      tween: Tween(end: count.toDouble()),
       duration: Motion.long,
-      builder: (_, v, child) => Transform.translate(offset: Offset(6 * math.sin(v * math.pi * 4) * (1 - v), 0), child: child),
+      builder: (_, n, child) {
+        final left = (count - n).clamp(0.0, 1.0);
+        return Transform.translate(offset: Offset(6 * math.sin((1 - left) * math.pi * 4) * left, 0), child: child);
+      },
       child: child,
     );
   }
