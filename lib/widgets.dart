@@ -136,7 +136,7 @@ Route<T> revealRoute<T>(Widget page, Offset from) => PageRouteBuilder<T>(
       },
     );
 
-/// Фон профиля набегает пузырьками, как пористый шоколад: они надуваются волной от аватара [from]
+/// Фон профиля набегает пузырьками: они надуваются волной от аватара [from]
 /// до дальнего угла экрана, и содержимое видно только внутри них. Назад волна сдувается в аватар.
 Route<T> foamRoute<T>(Widget page, {required Offset from}) {
   _Foam? foam;
@@ -145,7 +145,7 @@ Route<T> foamRoute<T>(Widget page, {required Offset from}) {
     reverseTransitionDuration: Motion.ms(460),
     pageBuilder: (_, _, _) => page,
     transitionsBuilder: (context, a, _, child) {
-      final p = context.pal, size = MediaQuery.sizeOf(context);
+      final bg = context.pal.bg, size = MediaQuery.sizeOf(context);
       if (foam?.size != size) foam = _Foam(size, from);
       return AnimatedBuilder(
         animation: a,
@@ -154,7 +154,7 @@ Route<T> foamRoute<T>(Widget page, {required Offset from}) {
           // Переход закончен — обрезка снята, но дерево то же: страница не теряет состояние.
           clipBehavior: a.value >= 1 ? Clip.none : Clip.antiAlias,
           clipper: _FoamClip(foam!, a.value),
-          child: CustomPaint(painter: a.value >= 1 ? null : _FoamPaint(foam!, a.value, p.bg, Color.lerp(p.bubbleIn, p.text2, .3)!), child: child),
+          child: ColoredBox(color: bg, child: child),
         ),
       );
     },
@@ -173,7 +173,7 @@ class _Foam {
         .reduce(math.max);
     void add(Offset at, double r, double lead) {
       final start = ((at - from).distance / far * .64 + rnd.nextDouble() * .06 - lead).clamp(0.0, 1 - _grow);
-      bubbles.add((at: at, r: r, start: start, tone: .35 + .65 * rnd.nextDouble()));
+      bubbles.add((at: at, r: r, start: start));
     }
 
     for (var y = 0; y < rows; y++) {
@@ -184,19 +184,18 @@ class _Foam {
         add(spot(1), cell * (.16 + .3 * rnd.nextDouble()), .1);
       }
     }
-    bubbles.sort((a, b) => a.start.compareTo(b.start));
   }
 
   static const _grow = .3;
 
   final Size size;
-  final bubbles = <({Offset at, double r, double start, double tone})>[];
+  final bubbles = <({Offset at, double r, double start})>[];
 
   /// Надутые к моменту [t] пузырьки; каждый чуть перелетает свой размер и оседает.
-  Iterable<({Offset at, double r, double tone})> at(double t) sync* {
+  Iterable<({Offset at, double r})> at(double t) sync* {
     for (final b in bubbles) {
       final k = (t - b.start) / _grow;
-      if (k > 0) yield (at: b.at, r: b.r * Curves.easeOutBack.transform(math.min(k, 1)), tone: b.tone);
+      if (k > 0) yield (at: b.at, r: b.r * Curves.easeOutBack.transform(math.min(k, 1)));
     }
   }
 }
@@ -219,31 +218,6 @@ class _FoamClip extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_FoamClip old) => old.t != t || old.foam != foam;
-}
-
-/// Объём пузырьков: светлый край снизу справа и тёмная лунка внутри.
-class _FoamPaint extends CustomPainter {
-  const _FoamPaint(this.foam, this.t, this.bg, this.rim);
-
-  final _Foam foam;
-  final double t;
-  final Color bg, rim;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = bg);
-    final edge = Paint(), hole = Paint();
-    for (final b in foam.at(t)) {
-      edge.color = Color.lerp(bg, rim, b.tone)!;
-      hole.color = Color.lerp(bg, rim, b.tone * .35)!;
-      canvas
-        ..drawCircle(b.at, b.r, edge)
-        ..drawCircle(b.at - Offset(b.r, b.r) * .05, b.r * .9, hole);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_FoamPaint old) => old.t != t || old.foam != foam || old.bg != bg || old.rim != rim;
 }
 
 class _Circle extends CustomClipper<Path> {
