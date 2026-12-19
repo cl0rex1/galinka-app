@@ -11,9 +11,10 @@ import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
+import 'cipher.dart';
 
-/// Файл сообщения на сервере.
-typedef RemoteFile = ({String id, String name, int size});
+/// Файл сообщения на сервере; [info] — его полное описание, с ним файл пересылается.
+typedef RemoteFile = ({String id, String name, int size, Json info});
 
 /// Снимок на сервере: [thumb] — крошечная копия, она видна, пока грузится сам снимок.
 @immutable
@@ -33,7 +34,19 @@ class RemotePhoto {
 
 /// То, что уходит на сервер. Помнит, докуда дошло: повтор продолжает с того же места.
 class Outgoing {
-  Outgoing(this.name, this.type, this.bytes, {this.asFile = false});
+  Outgoing(this.name, this.type, this.bytes, {this.asFile = false, Uint8List? key, String? id}) : key = key ?? FileCipher.newKey(), id = id ?? newId();
+
+  /// Пересылка файла, который уже лежит на сервере зашифрованным: загружать нечего, достаточно передать ключ.
+  Outgoing.ready(Json this.info, {String? id})
+      : name = info['name'] as String,
+        type = info['mime'] as String,
+        bytes = Uint8List(0),
+        asFile = info['as_file'] == true,
+        key = base64Decode(info['key'] as String),
+        id = id ?? newId(),
+        fileId = info['id'] as String,
+        sealed = true,
+        kept = true;
 
   /// Голосовое: сервер узнаёт его по имени, а формат — по содержимому.
   factory Outgoing.voice(Uint8List bytes) {
@@ -55,7 +68,27 @@ class Outgoing {
 
   /// Отправить как есть, файлом: без показа картинкой и без перекодирования.
   final bool asFile;
+
+  /// Ключ, которым файл закрыт на телефоне, пока не ушёл, и на сервере, если чат зашифрован.
+  final Uint8List key;
+
+  /// Номер сообщения, если снимок в зашифрованном альбоме не последний.
+  final String id;
+  Json? info;
   String? uploadId, fileId;
+
+  /// Загружается зашифрованным.
+  bool sealed = false;
+
+  /// Загружать нечего: файл пересылается.
+  bool get ready => bytes.isEmpty;
+  bool get photo => type.startsWith('image/') && !asFile;
+
+  Future<Uint8List>? _closed;
+  Future<Uint8List> get closed => _closed ??= FileCipher.seal(key, bytes);
+
+  /// Закрытая копия больше не нужна.
+  void free() => _closed = null;
 
   /// Копия лежит в базе неотправленного.
   bool kept = false;
@@ -71,6 +104,9 @@ abstract final class Media {
     local['/files/$id'] = b;
     ResizeImage(RemoteImage('/files/$id'), width: 720).resolve(ImageConfiguration.empty).addListener(ImageStreamListener((i, _) => i.dispose(), onError: (_, _) {}));
   }
+
+  /// Ключи зашифрованных файлов, по номеру файла: приходят внутри сообщений. На диске такой файл лежит закрытым.
+  static final keys = <String, Uint8List>{};
 
   static final _loading = <String, Future<Uint8List>>{};
 
@@ -90,6 +126,17 @@ abstract final class Media {
   }
 
   static Future<Uint8List> _get(String path, void Function(double)? onProgress) async {
+    final b = await _raw(path, onProgress), key = keys[path.split('/').last];
+    if (key == null) return b;
+    try {
+      return await FileCipher.open(key, b);
+    } on FormatException {
+      if (!kIsWeb) await (await _file(path)).delete().then<void>((_) {}, onError: (_) {}); // вдруг испортилось здесь, а не на сервере
+      throw const ApiError(500, 'Файл повреждён и не открылся.');
+    }
+  }
+
+  static Future<Uint8List> _raw(String path, void Function(double)? onProgress) async {
     if (kIsWeb) return Api.download(path, onProgress: onProgress); // кэш ведёт сам браузер
     final file = await _file(path);
     if (await file.exists()) return file.readAsBytes();
@@ -108,8 +155,9 @@ abstract final class Media {
     }
   }
 
-  /// Запись для проигрывателя: ссылка в вебе, путь к файлу на устройстве.
-  static Future<String> audio(String id) async {
+  /// Запись для проигрывателя: ссылка в вебе, путь к файлу на устройстве. Зашифрованная — сами байты, минуя диск.
+  static Future<Object> audio(String id) async {
+    if (keys.containsKey(id) || local.containsKey('/files/$id')) return bytes('/files/$id');
     if (kIsWeb) return fileUrl(id);
     final file = await _file('/files/$id.m4a');
     if (!await file.exists()) await _write(file, await Api.download('/files/$id', query: const {'inline': '1'}));
@@ -120,6 +168,19 @@ abstract final class Media {
   static Future<bool> save(String id, String name, {void Function(double)? onProgress}) async {
     final b = await bytes('/files/$id', onProgress: onProgress);
     return await FilePicker.saveFile(fileName: name, bytes: b) != null || kIsWeb;
+  }
+
+  /// Открытые копии с прошлых запусков: записи голосовых и выбранные файлы. Неотправленные лежат отдельно, зашифрованными.
+  static Future<void> dropLeftovers() async {
+    if (kIsWeb) return;
+    try {
+      await for (final f in (await getTemporaryDirectory()).list()) {
+        final name = f.path.split(Platform.pathSeparator).last;
+        if (name.startsWith('voice-') || name == 'file_picker') await f.delete(recursive: true);
+      }
+    } catch (_) {
+      // Не стёрлось — в следующий раз.
+    }
   }
 
   /// Стереть кэш: кнопкой в настройках и при выходе, чтобы файлов аккаунта на устройстве не осталось.
@@ -169,6 +230,15 @@ class RemoteImage extends ImageProvider<RemoteImage> {
   bool operator ==(Object other) => other is RemoteImage && other.path == path;
   @override
   int get hashCode => path.hashCode;
+}
+
+/// UUID v4: номер сообщения, который придумывает отправитель. По нему сервер узнаёт повтор.
+String newId() {
+  final r = math.Random.secure(), b = List.generate(16, (_) => r.nextInt(256));
+  b[6] = b[6] & 0x0f | 0x40;
+  b[8] = b[8] & 0x3f | 0x80;
+  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
 }
 
 /// Размер снимка и его крошечная копия для сервера; null — это не картинка.
