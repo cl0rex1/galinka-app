@@ -16,6 +16,7 @@ import 'package:messenger/conversation.dart';
 import 'package:messenger/home.dart';
 import 'package:messenger/live.dart';
 import 'package:messenger/media.dart';
+import 'package:messenger/search.dart';
 import 'package:messenger/store.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -201,6 +202,12 @@ void main() {
     await settle(t, 3);
     await t.pumpWidget(AppearanceHost(appearance: await Appearance.load(), builder: (_, p) => MaterialApp(home: ConversationScreen(chat: Live.i!.chats.single))));
     expect(find.textContaining('Привет с сервера', findRichText: true), findsOneWidget); // в первом же кадре
+    await t.pumpWidget(AppearanceHost(appearance: await Appearance.load(), builder: (_, p) => MaterialApp(home: SearchScreen(chats: Live.i!.chats, onOpen: (_, {focus}) {}))));
+    await t.enterText(find.byType(TextField), 'с сервера');
+    await settle(t);
+    expect(find.textContaining('Привет с сервера', findRichText: true), findsOneWidget);
+    expect(find.text('Не получилось поискать'), findsNothing);
+    await t.pumpWidget(AppearanceHost(appearance: await Appearance.load(), builder: (_, p) => MaterialApp(home: ConversationScreen(chat: Live.i!.chats.single))));
     server.messages.add(FakeServer.msg('m2', 'u2', 'Пока вас не было', 7));
     server.online = true;
     await settle(t, 100);
