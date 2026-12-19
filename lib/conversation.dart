@@ -289,6 +289,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
       _stale = false;
       await _load();
     }
+    // До края могли долистать без связи: прокрутка оттуда уже не позовёт.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _nearTop());
   }
 
   /// Пока читали историю, сервер попросил перечитать её ещё раз.
@@ -316,6 +318,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
     return Msg(m.text, m.time, author: m.author, read: m.read, reply: all.map((x) => x.reply).nonNulls.firstOrNull, photos: same, edited: m.edited,
         forwardFrom: m.forwardFrom, id: m.id, nonce: m.nonce, at: m.at, senderId: m.senderId, state: m.state, reactions: m.reactions);
   }
+
+  void _nearTop() => mounted && _live?.offline == false && _scroll.hasClients && _scroll.position.extentAfter < 800 ? _loadOlder() : null;
 
   /// Прокрутка к началу подгружает то, что раньше.
   Future<void> _loadOlder() async {
