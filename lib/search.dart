@@ -167,7 +167,9 @@ class _SearchScreenState extends State<SearchScreen> {
           final c = widget.chats.single, got = await live.history(c.id!, q: q);
           found = [for (final m in got.msgs.reversed) (c, m)];
         } else {
-          (people, found) = await (live.people(q), live.search(q)).wait;
+          // Без связи людей не найти, но сообщения есть в базе на устройстве.
+          final who = live.people(q).catchError((Object _) => const <Contact>[], test: (e) => e is ApiError && e.status == 0);
+          (people, found) = await (who, live.search(q)).wait;
         }
       } on ApiError catch (e) {
         failed = e.message;
