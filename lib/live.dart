@@ -4,6 +4,7 @@ import 'dart:io' show FileSystemException;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,6 +16,7 @@ import 'home.dart';
 import 'keys.dart';
 import 'media.dart';
 import 'prefs.dart';
+import 'secure.dart';
 import 'store.dart';
 import 'voice.dart';
 
@@ -40,7 +42,112 @@ class Live extends ChangeNotifier {
   String get myId => me['id'] as String;
 
   /// Ключи шифрования. ponytail: в вебе их пока нет — там нужен неизвлекаемый ключ WebCrypto.
-  late final keys = Keys(myId, call);
+  late final keys = Keys(myId, call)..addListener(_onKeys);
+
+  // ——— Шифрование ———
+
+  /// Открытые зашифрованные чаты; null — ключей на устройстве нет (или ещё нет).
+  Secure? _crypt;
+  Future<Secure?>? _opening;
+
+  /// null — зашифрованное здесь не прочитать: это веб, нет базы или не введён код. Нет связи — [ApiError].
+  Future<Secure?> _safe() async {
+    final store = _store;
+    if (_crypt != null) return _crypt;
+    if (kIsWeb || store == null || _stopped) return null;
+    if (keys.state == KeyState.unknown) await keys.sync();
+    final device = await keys.device;
+    if (device == null || _stopped) return null;
+    return _opening ??= () async {
+      try {
+        final s = await Secure.open(me: myId, keys: device, store: store, ask: call);
+        if (_stopped) {
+          await s.close();
+          return null;
+        }
+        return _crypt = s;
+      } on ApiError {
+        rethrow;
+      } catch (_) {
+        throw const ApiError(500, 'Не получилось открыть зашифрованные чаты. Перезапустите Galinka.');
+      } finally {
+        _opening = null;
+      }
+    }();
+  }
+
+  KeyState _keysWere = KeyState.unknown;
+
+  /// Ключи готовы — устройство сразу сообщает, что умеет читать зашифрованное; после ввода кода чаты перечитываются.
+  void _onKeys() {
+    notifyListeners();
+    final was = _keysWere;
+    _keysWere = keys.state;
+    if (was == keys.state || keys.state != KeyState.ready) return;
+    _safe().then((s) {
+      if (s == null || _stopped || was != KeyState.locked) return;
+      _events.add({'type': 'connected'});
+      refresh();
+    }).catchError((_) {}); // повторится, когда дойдёт до зашифрованного чата
+  }
+
+  Json? _row(String chat) => _rows.where((r) => r['id'] == chat).firstOrNull;
+
+  /// Чат зашифрован. Своя отметка важнее слов сервера.
+  bool isSecure(String? chat) => chat != null && (_row(chat)?['encrypted'] == true || (_store?.secureChats.contains(chat) ?? false));
+
+  /// Есть зашифрованные чаты, а код восстановления не введён или не сохранён.
+  bool get wantsCode =>
+      (keys.state == KeyState.locked || keys.state == KeyState.ready && !keys.saved) && (_rows.any((r) => r['encrypted'] == true) || (_store?.secureChats.isNotEmpty ?? false));
+
+  /// Сообщение с расшифрованным текстом — или с объяснением, почему его нет.
+  Future<Json> _open(Secure? s, Json m, {required String chat, String? instead}) async {
+    if (m['secure'] != true) return m;
+    final r = s == null ? {...m, 'locked': true} : await s.read(m, chat: chat);
+    if (r['locked'] != true) return r;
+    return r
+      ..remove('sealed')
+      ..['body'] = instead ??
+          (kIsWeb
+              ? 'Зашифрованное сообщение. Откройте его в приложении на телефоне'
+              : s == null
+                  ? 'Зашифрованное сообщение. Введите код восстановления, чтобы прочитать'
+                  : 'Это сообщение на вашем устройстве не прочитать');
+  }
+
+  Future<List<Json>> _openAll(String chat, List<Json> rows, {bool sync = false}) async {
+    if (!rows.any((m) => m['secure'] == true)) return rows;
+    final s = await _safe().catchError((_) => null);
+    if (sync) await s?.sync(chat).catchError((_) {});
+    return [for (final m in rows) await _open(s, m, chat: chat)];
+  }
+
+  /// Список чатов с сервера, какой он есть: последние сообщения в нём ещё закрыты.
+  List<Json> _rows = const [];
+
+  Future<void> _show() async {
+    final rows = _rows;
+    final s = rows.any((r) => r['encrypted'] == true) ? await _safe().catchError((_) => null) : null;
+    final open = [
+      for (final r in rows)
+        if (r['encrypted'] != true)
+          r
+        else
+          {
+            ...r,
+            for (final k in ['last_message', 'pinned_message'])
+              if (r[k] case final Json m) k: await _open(s, m, chat: r['id'] as String, instead: 'Новое сообщение'),
+          },
+    ];
+    if (_stopped || !identical(rows, _rows)) return; // пришёл список свежее
+    for (final r in rows) {
+      if (r['encrypted'] == true && _store?.secureChats.contains(r['id']) == false) _store?.setCursor(r['id'] as String, 0);
+    }
+    _store?.saveChats(open);
+    chats = [for (final r in open) _chat(r)];
+    loaded = true;
+    notifyListeners();
+  }
 
   /// Чаты в порядке сервера: закреплённые сверху, дальше по свежести. Архивные тоже здесь.
   List<ChatPreview> chats = const [];
@@ -71,7 +178,7 @@ class Live extends ChangeNotifier {
       Api.token = token;
     }
     await _prefs.setString(_accountKey, jsonEncode(account));
-    i?._stop(); // прежняя база закрывается до того, как на её месте появится новая
+    await i?._stop(); // прежняя база закрывается до того, как на её месте появится новая
     _start(account, await Store.open(fresh: true));
   }
 
@@ -108,6 +215,7 @@ class Live extends ChangeNotifier {
         // Кто был в сети тогда, неизвестно где сейчас.
         if (r['peer'] case {'seen': 'online'}) (r['peer'] as Json)['seen'] = 'recently';
       }
+      _rows = rows;
       chats = [for (final r in rows) _chat(r)];
       loaded = true;
     }
@@ -130,7 +238,8 @@ class Live extends ChangeNotifier {
           at: at,
           nonce: nonce,
           state: data['failed'] == true ? Sent.failed : Sent.sending,
-          reply: reply == null ? null : Msg(reply['text'] as String, '', id: reply['id'] as String?, author: reply['author'] as String?),
+          reply: reply == null ? null : Msg(reply['text'] as String, '', id: reply['id'] as String?, author: reply['author'] as String?, senderId: reply['from'] as String?),
+          forwardFrom: data['fwd'] as String?,
           wave: wave == null ? null : [for (final v in wave) (v as num).toDouble()],
           seconds: data['seconds'] as int? ?? 0,
           audio: wave == null ? null : store.file(nonce, 0).path,
@@ -153,7 +262,8 @@ class Live extends ChangeNotifier {
       'text': m.text,
       'at': m.at!.toUtc().toIso8601String(),
       'failed': m.state == Sent.failed,
-      if (m.reply case final r?) 'reply': {'id': r.id, 'text': r.preview, 'author': r.author},
+      if (m.reply case final r?) 'reply': {'id': r.id, 'text': r.preview, 'author': r.author, 'from': r.senderId},
+      'fwd': ?m.forwardFrom,
       if (m.wave != null) ...{'wave': m.wave, 'seconds': m.seconds},
       'files': [for (final f in files) {'name': f.name, 'type': f.type, 'asFile': f.asFile, 'uploadId': f.uploadId}],
     });
@@ -184,7 +294,7 @@ class Live extends ChangeNotifier {
     final live = i;
     if (live == null) return;
     i = null;
-    live._stop();
+    if (live._stop() case final closing?) await closing;
     live._store?.wipe();
     // Сначала отзываем токен на сервере; без сети он просто истечёт через 30 дней.
     await Api.call('POST', '/auth/logout', body: const {}).then((_) {}, onError: (_) {});
@@ -207,8 +317,8 @@ class Live extends ChangeNotifier {
   void _expired() {
     if (i != this) return;
     i = null;
-    _stop();
-    _store?.wipe();
+    final closing = _stop();
+    closing == null ? _store?.wipe() : unawaited(closing.then((_) => _store?.wipe()));
     unawaited(_forget());
     onExpired?.call();
   }
@@ -216,7 +326,8 @@ class Live extends ChangeNotifier {
   bool _stopped = false;
   StreamSubscription<Json>? _sub;
 
-  void _stop() {
+  /// null — ждать нечего; иначе файлы можно стирать, когда закроется база групп.
+  Future<void>? _stop() {
     _stopped = true;
     // Отмена недооткрытого потока возвращает его ошибку сюда; она уже никому не нужна.
     _sub?.cancel().then((_) {}, onError: (_) {});
@@ -226,7 +337,9 @@ class Live extends ChangeNotifier {
     }
     _events.close();
     keys.dispose();
+    final closing = _crypt?.close().timeout(const Duration(seconds: 2), onTimeout: () {}).catchError((_) {});
     _store?.close();
+    return closing;
   }
 
   /// Карточка профиля в настройках читает имя, логин и «о себе» отсюда.
@@ -298,7 +411,22 @@ class Live extends ChangeNotifier {
   final _typing = <String, String>{};
   final _typingOff = <String, Timer>{};
 
+  final _lanes = <String, Future<void>>{};
+
+  /// Зашифрованное сообщение сначала расшифровывается, и всё, что пришло в этот чат следом, ждёт его: порядок событий важен.
   void _onEvent(Json e) {
+    final chat = e['chatId'] as String?, secret = (e['message'] as Json?)?['secure'] == true, before = _lanes[chat];
+    if (chat == null || e['type'] == 'typing' || before == null && !secret) return _handle(e);
+    late final Future<void> lane;
+    lane = (before ?? Future<void>.value()).then((_) async {
+      final ready = secret ? {...e, 'message': (await _openAll(chat, [e['message'] as Json], sync: true)).single} : e;
+      if (_lanes[chat] == lane) _lanes.remove(chat);
+      if (!_stopped) _handle(ready);
+    });
+    _lanes[chat] = lane;
+  }
+
+  void _handle(Json e) {
     final chat = e['chatId'] as String?;
     switch (e['type']) {
       case 'typing' when chat != null:
@@ -367,6 +495,8 @@ class Live extends ChangeNotifier {
           }
         }
       }
+      // Последние сообщения зашифрованных чатов теперь можно показать в списке.
+      if (_rows.any((r) => r['encrypted'] == true)) await _show();
     } on ApiError {
       // Продолжим со следующим событием или подключением.
     } finally {
@@ -416,11 +546,9 @@ class Live extends ChangeNotifier {
     final rows = await call('GET', '/chats') as List;
     if (_stopped) return;
     if (turn != _turn) return _newest; // уже спросили ещё раз: ждём тот ответ, он свежее
-    _store?.saveChats(rows);
-    chats = [for (final r in rows) _chat(r as Json)];
-    loaded = true;
-    notifyListeners();
-    unawaited(_catchUp());
+    _rows = rows.cast<Json>();
+    await _show();
+    if (!_stopped) unawaited(_catchUp());
   }
 
   ChatPreview? byId(String? id) => chats.where((c) => c.id == id).firstOrNull;
@@ -551,7 +679,11 @@ class Live extends ChangeNotifier {
       }
       rethrow;
     }
-    final rows = ((r is Map ? r['messages'] : r) as List).cast<Json>(), more = r is Map ? r['hasOlder'] == true : rows.length >= 60;
+    var rows = ((r is Map ? r['messages'] : r) as List).cast<Json>();
+    final more = r is Map ? r['hasOlder'] == true : rows.length >= 60;
+    rows = await _openAll(chat, rows, sync: last);
+    // Зашифрованное сервер не найдёт: ищем и в том, что есть на устройстве.
+    if (q != null && isSecure(chat)) rows = _both(rows, _store?.search(q, chat: chat) ?? const []).reversed.toList();
     if (q == null && !_stopped) _store?.page(chat, rows, more: more, before: before);
     if (last && !_behind.contains(chat)) _fresh.add(chat);
     return (msgs: [for (final m in rows) message(m)], more: more);
@@ -676,10 +808,7 @@ class Live extends ChangeNotifier {
         try {
           final ids = files ? await _upload(chat, m.nonce!) : null;
           if (files && ids == null) continue;
-          final r = await call('POST', '/chats/$chat/messages', body: {'body': m.text, 'nonce': m.nonce, 'replyTo': ?m.reply?.id,
-            'fileIds': ?ids,
-            if (ids != null && ids.length > 1) 'album': true,
-          }) as Json;
+          final r = await _deliver(chat, m, {'fileIds': ?ids, if (ids != null && ids.length > 1) 'album': true});
           drop(chat, m);
           if (!_stopped) _events.add({'type': 'sent', 'chatId': chat, 'nonce': m.nonce, 'id': r['id']});
         } on ApiError catch (e) {
@@ -705,6 +834,68 @@ class Live extends ChangeNotifier {
     } finally {
       _sending.remove(lane);
     }
+  }
+
+  Future<Json> _deliver(String chat, Msg m, Json files) async {
+    // Чат шифруется с первого сообщения после того, как у всех в нём появилась новая Galinka.
+    if (!isSecure(chat) && _row(chat)?['encryptable'] == true) {
+      if (await _safe() case final s?) {
+        await s.enable(chat);
+        _store!.setCursor(chat, _store.cursor(chat));
+      }
+    }
+    if (isSecure(chat)) {
+      final s = await _safe(), reply = m.reply;
+      if (s == null) {
+        throw const ApiError(403, kIsWeb ? 'Этот чат зашифрован. Пишите в него из приложения на телефоне.' : 'Чтобы писать в этот чат, введите код восстановления в настройках.');
+      }
+      return s.send(chat, m.nonce!, body: m.text, fwd: m.forwardFrom, extra: files,
+          reply: reply?.id == null
+              ? null
+              : {
+                  'id': reply!.id!,
+                  'from': reply.senderId ?? (reply.author == null ? myId : ''),
+                  'name': reply.author ?? me['name'] as String,
+                  'text': reply.preview.characters.take(200).string,
+                });
+    }
+    try {
+      return await call('POST', '/chats/$chat/messages',
+          body: {'body': m.text, 'nonce': m.nonce, 'replyTo': ?m.reply?.id, 'forwardedFrom': ?m.forwardFrom, ...files}) as Json;
+    } on ApiError catch (e) {
+      if (e.status != 409) rethrow;
+      await reload(); // чат могли зашифровать только что
+      if (!isSecure(chat)) rethrow;
+      return _deliver(chat, m, files);
+    }
+  }
+
+  Secure _ready() => _crypt ?? (throw const ApiError(403, 'Чтобы менять сообщения в этом чате, введите код восстановления в настройках.'));
+
+  Future<void> edit(String chat, Msg m, String text) async {
+    if (_store?.secret(m.id!) != null) return _ready().edit(chat, m.id!, text);
+    if (isSecure(chat)) throw const ApiError(409, 'Это сообщение написано до шифрования чата, его уже не изменить.');
+    await call('PATCH', '/chats/$chat/messages/${m.id}', body: {'body': text});
+  }
+
+  /// Поставить или снять свою реакцию; в Galinka она одна, поэтому прежняя снимается.
+  Future<void> react(String chat, Msg m, String emoji) async {
+    final mine = m.reactions.where((r) => r.mine);
+    if (_store?.secret(m.id!) != null) return _ready().react(chat, m.id!, mine.any((r) => r.emoji == emoji) ? '' : emoji);
+    for (final e in [for (final r in mine) if (r.emoji != emoji) r.emoji, emoji]) {
+      await call('POST', '/chats/$chat/messages/${m.id}/reactions', body: {'emoji': e});
+    }
+  }
+
+  /// Переслать. Обычное копирует сервер; зашифрованное он не прочитает, поэтому приложение отправляет заново. Вернёт отправленное им самим.
+  Future<List<Msg>> forward(ChatPreview to, List<Msg> ms) async {
+    if (!isSecure(to.id) && !ms.any((m) => _store?.secret(m.id!) != null)) {
+      await call('POST', '/chats/${to.id}/forward', body: {'messageIds': [for (final m in ms) m.id]});
+      return const [];
+    }
+    // ponytail: вложения — вместе с шифрованием файлов, четвёртый шаг docs/encryption.md.
+    if (ms.any((m) => m.remote != null || m.text.isEmpty)) throw const ApiError(400, 'Фото и файлы в зашифрованный чат и из него пока не переслать.');
+    return [for (final m in ms) post(to.id!, Msg(m.text, '', forwardFrom: m.forwardFrom ?? m.author ?? me['name'] as String))];
   }
 
   Future<void> read(String chat, String messageId) => call('POST', '/chats/$chat/read', body: {'lastMessageId': messageId});
@@ -736,6 +927,10 @@ class Live extends ChangeNotifier {
     return byId(id) ?? (throw const ApiError(0, 'Чат создан, но пока не открылся. Попробуйте ещё раз.'));
   }
 
+  /// Находки сервера и базы вместе, новые сверху.
+  static List<Json> _both(List<Json> server, List<Json> local) =>
+      [...{for (final m in [...server, ...local]) m['id']: m}.values]..sort((a, b) => (b['created_at'] as String).compareTo(a['created_at'] as String));
+
   Future<List<(ChatPreview, Msg)>> search(String q) async {
     if (q.length < 2) return const [];
     final List<Json> rows;
@@ -749,8 +944,10 @@ class Live extends ChangeNotifier {
           if (byId(m['chat_id'] as String) case final c?) (c, message(m).copyWith(time: shortTime(DateTime.parse(m['created_at'] as String)))),
       ];
     }
+    // ponytail: в зашифрованных чатах находится то, что уже есть на устройстве; на новом телефоне это пока последние страницы.
+    final secret = [for (final m in _store?.search(q) ?? const <Json>[]) if (m['secure'] == true) {...m, 'sender_name': (m['sender'] as Json?)?['name'] ?? ''}];
     return [
-      for (final r in rows)
+      for (final r in _both(rows, secret))
         if (byId(r['chat_id'] as String) case final c?)
           (
             c,

@@ -48,7 +48,11 @@ void main() {
       Api.server = '';
       Api.token = null;
       Live.i = null;
-      Store.home!.deleteSync(recursive: true);
+      try {
+        Store.home!.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Windows не отдаёт открытый файл; папка временная.
+      }
       Store.home = null;
     });
     final there = server.keys!, devices = there['devices'] as List;
@@ -106,20 +110,20 @@ void main() {
       Store.home!.deleteSync(recursive: true);
       Store.home = null;
     });
-    final s = (await Store.open())!..put('c1', FakeServer.msg('m1', 'u2', 'Тайное сообщение', 1));
-    s.hold('n1', 'c1', {'text': 'Тайный черновик'});
+    final s = (await Store.open())!..put('приметный-чат', FakeServer.msg('m1', 'u2', 'Тайное сообщение', 1));
+    s.hold('n1', 'приметный-чат', {'text': 'Тайный черновик'});
     s.close();
     final raw = [for (final f in Directory('${Store.home!.path}/store').listSync().whereType<File>()) utf8.decode(f.readAsBytesSync(), allowMalformed: true)].join();
     expect(raw, isNotEmpty);
-    for (final open in ['Тайн', 'SQLite format', 'messages', 'c1']) {
+    for (final open in ['Тайн', 'SQLite format', 'messages', 'приметный-чат']) {
       expect(raw, isNot(contains(open)));
     }
     final again = (await Store.open())!;
-    expect(again.messages('c1').single['body'], 'Тайное сообщение');
+    expect(again.messages('приметный-чат').single['body'], 'Тайное сообщение');
     again.close();
     await Store.forgetKey();
     final other = (await Store.open())!;
-    expect(other.messages('c1'), isEmpty);
+    expect(other.messages('приметный-чат'), isEmpty);
     other.close();
   });
 

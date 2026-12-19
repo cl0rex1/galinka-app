@@ -36,6 +36,9 @@ class FakeServer {
   Map<String, dynamic>? keys;
   String token = 'секрет';
 
+  /// Что сервер говорит о шифровании чата.
+  bool encrypted = false;
+
   static Map<String, dynamic> msg(String id, String from, String body, int minute, {String? nonce}) => {
         'id': id, 'chat_id': 'c1', 'sender_id': from, 'body': body, 'nonce': nonce, 'read_by': 0, 'reactions': <dynamic>[],
         'created_at': DateTime.utc(2026, 1, 2, 10, minute).toIso8601String(),
@@ -71,7 +74,7 @@ class FakeServer {
         if (path == '/api/chats') {
           return reply(200, [
             {
-              'id': 'c1', 'kind': 'direct', 'title': 'Маша', 'member_count': 2, 'unread': 1, 'created_at': '2026-01-01T00:00:00Z',
+              'id': 'c1', 'kind': 'direct', 'title': 'Маша', 'member_count': 2, 'unread': 1, 'created_at': '2026-01-01T00:00:00Z', 'encrypted': encrypted,
               'peer': {'id': 'u2', 'name': 'Маша', 'username': 'masha', 'seen': 'online'}, 'last_message': messages.last,
             },
           ]);
@@ -173,6 +176,29 @@ void main() {
     expect(find.text('Привет с сервера'), findsOneWidget);
     expect(find.text('Пятница у Дениса'), findsNothing); // демо-чатов после входа нет
     expect(server.log, contains('GET /api/events'));
+    await finish(t);
+  });
+
+  testWidgets('зашифрованный чат без кода: текст не уходит, даже если сервер передумал', (t) async {
+    final server = await start(t, const HomeScreen());
+    server
+      ..encrypted = true
+      ..keys = {'master': 'чужой', 'backup': '', 'devices': <dynamic>[]};
+    server.messages.add({...FakeServer.msg('m2', 'u2', 'Обновите Galinka', 2), 'secure': true, 'sealed': null});
+    await signIn(t);
+    await settle(t);
+    final live = Live.i!;
+    expect(live.wantsCode, isTrue);
+    expect(live.chats.single.last, 'Новое сообщение');
+    expect((await live.history('c1')).msgs.last.text, contains('Введите код'));
+    live.send('c1', 'тайна');
+    await settle(t);
+    server.encrypted = false;
+    await live.reload();
+    live.send('c1', 'ещё тайна');
+    await settle(t);
+    expect(live.outbox['c1']!.map((m) => m.state), everyElement(Sent.failed));
+    expect(server.sent, isEmpty);
     await finish(t);
   });
 

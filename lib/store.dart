@@ -74,7 +74,11 @@ class Store {
         CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat, at, n);
         CREATE INDEX IF NOT EXISTS messages_n ON messages(n);
         CREATE TABLE IF NOT EXISTS outbox(n INTEGER PRIMARY KEY, nonce TEXT NOT NULL UNIQUE, chat TEXT NOT NULL, json TEXT NOT NULL);
-        PRAGMA user_version = 1;
+        CREATE TABLE IF NOT EXISTS secure(chat TEXT PRIMARY KEY, n INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS secrets(id TEXT PRIMARY KEY, chat TEXT NOT NULL, n INTEGER NOT NULL, kept INTEGER NOT NULL, json TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS secrets_unkept ON secrets(n) WHERE kept = 0;
+        CREATE TRIGGER IF NOT EXISTS secrets_gone AFTER DELETE ON messages BEGIN DELETE FROM secrets WHERE id = OLD.id AND kept = 1; END;
+        PRAGMA user_version = 2;
       ''');
       db.execute('DELETE FROM messages WHERE expires <= ?', [_now]);
     } catch (_) {
@@ -135,7 +139,41 @@ class Store {
   void saveChats(List<dynamic> rows) => _all(() {
         _db.execute("INSERT OR REPLACE INTO kv VALUES('chats', ?)", [jsonEncode(rows)]);
         _db.execute('DELETE FROM messages WHERE chat NOT IN (SELECT value FROM json_each(?))', [jsonEncode([for (final r in rows) (r as Map)['id']])]);
+        _db.execute('DELETE FROM secrets WHERE chat NOT IN (SELECT value FROM json_each(?))', [jsonEncode([for (final r in rows) (r as Map)['id']])]);
       });
+
+  // ——— Зашифрованные чаты ———
+
+  /// База групп openmls. Лежит рядом и стирается вместе с этой.
+  String get groups => '${_files.parent.path}/groups.db';
+
+  String? note(String k) => _safe(null, () => _db.select('SELECT v FROM kv WHERE k = ?', [k]).firstOrNull?['v'] as String?);
+
+  void setNote(String k, String v) => _safe(null, () => _db.execute('INSERT OR REPLACE INTO kv VALUES(?, ?)', [k, v]));
+
+  /// Чаты, о которых известно, что они зашифрованы. Отметка не снимается: сервер не уговорит писать туда открыто.
+  Set<String> get secureChats => _safe(const {}, () => {for (final r in _db.select('SELECT chat FROM secure').rows) r[0]! as String});
+
+  /// До какой записи чат прочитан.
+  int cursor(String chat) => _safe(0, () => _db.select('SELECT n FROM secure WHERE chat = ?', [chat]).firstOrNull?['n'] as int? ?? 0);
+
+  void setCursor(String chat, int n) => _safe(null, () => _db.execute('INSERT OR REPLACE INTO secure VALUES(?, ?)', [chat, n]));
+
+  /// Содержание зашифрованного сообщения: второй раз его не расшифровать. [n] — до какой записи оно учтено.
+  /// [kept] — закрытая копия уже на сервере. Вместе с такой записью уходит и содержание, когда сообщение удалено.
+  void keep(String id, String chat, int n, Map<String, dynamic> data, {bool kept = false}) =>
+      _safe(null, () => _db.execute('INSERT OR REPLACE INTO secrets VALUES(?, ?, ?, ?, ?)', [id, chat, n, kept ? 1 : 0, jsonEncode(data)]));
+
+  ({int n, Map<String, dynamic> data})? secret(String id) => _safe(null, () {
+        final r = _db.select('SELECT n, json FROM secrets WHERE id = ?', [id]).firstOrNull;
+        return r == null ? null : (n: r['n'] as int, data: _json(r['json']));
+      });
+
+  List<({String id, int n, Map<String, dynamic> data})> get unkept => _safe(const [], () => [
+        for (final r in _db.select('SELECT id, n, json FROM secrets WHERE kept = 0 ORDER BY n LIMIT 50')) (id: r['id'] as String, n: r['n'] as int, data: _json(r['json'])),
+      ]);
+
+  void setKept(String id, int n) => _safe(null, () => _db.execute('UPDATE secrets SET kept = 1 WHERE id = ? AND n = ?', [id, n]));
 
   // ——— Переписка ———
 
@@ -154,7 +192,10 @@ class Store {
 
   int _edge(String end) => _db.select('SELECT $end(n) AS n FROM messages').first['n'] as int? ?? 0;
 
-  void delete(String id) => _safe(null, () => _db.execute('DELETE FROM messages WHERE id = ?', [id]));
+  void delete(String id) => _safe(null, () {
+        _db.execute('DELETE FROM messages WHERE id = ?', [id]);
+        _db.execute('DELETE FROM secrets WHERE id = ?', [id]);
+      });
 
   /// Собеседник прочитал всё до сообщения [last].
   void readTo(String chat, String last) => _safe(

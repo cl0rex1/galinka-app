@@ -10,6 +10,7 @@ import 'hotbar.dart';
 import 'conversation.dart';
 import 'empty.dart';
 import 'icons.dart';
+import 'keys.dart';
 import 'live.dart';
 import 'media.dart';
 import 'prefs.dart';
@@ -369,6 +370,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                 ),
+                if (_live case final live? when live.wantsCode) _CodeCard(live.keys),
                 Expanded(
                   child: AnimatedSwitcher(
                     duration: Motion.short,
@@ -405,6 +407,41 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Просьба сохранить или ввести код восстановления: висит над чатами, пока это не сделано.
+class _CodeCard extends StatelessWidget {
+  const _CodeCard(this.keys);
+
+  final Keys keys;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, enter = keys.state == KeyState.locked;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Material(
+        color: p.bubbleIn,
+        borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => Navigator.of(context).push(slideRoute(RecoveryPage(keys))),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(enter ? 'Введите код восстановления' : 'Сохраните код восстановления', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
+                  const SizedBox(height: 2),
+                  Text(enter ? 'Без него часть чатов здесь не прочитать' : 'Он вернёт переписку, если потеряете телефон', style: TextStyle(fontSize: 13, height: 1.35, color: p.text2)),
+                ]),
+              ),
+            ]),
+          ),
         ),
       ),
     );

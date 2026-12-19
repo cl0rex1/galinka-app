@@ -447,10 +447,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Future<void> _react(Msg m, String e) async {
     if (_live == null) return setState(() => _reactions[m] == e ? _reactions.remove(m) : _reactions[m] = e);
     await _ask(() async {
-      for (final r in m.reactions.where((r) => r.mine && r.emoji != e)) {
-        await _live.call('POST', '${_messages(m)}/reactions', body: {'emoji': r.emoji});
-      }
-      await _live.call('POST', '${_messages(m)}/reactions', body: {'emoji': e});
+      await _live.react(widget.chat.id!, m, e);
+      return true;
     });
   }
 
@@ -547,7 +545,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (_live != null) {
       setState(_picked.clear);
       final ok = await _ask(() async {
-        await _live.call('POST', '/chats/${to.id}/forward', body: {'messageIds': [for (final m in ms) for (final x in _albumOf(m)) ?x.id]});
+        final sent = await _live.forward(to, [for (final m in ms) for (final x in _albumOf(m)) if (x.id != null) x]);
+        if (mounted && to.id == widget.chat.id) sent.forEach(_post);
         return true;
       });
       if (ok != null && mounted && to.id != widget.chat.id) done();
@@ -891,7 +890,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     setState(() {});
     if (_live != null) {
       _ask(() async {
-        await _live.call('PATCH', _messages(m), body: {'body': text});
+        await _live.edit(widget.chat.id!, m, text);
         return true;
       }).then((ok) => ok == null && mounted ? setState(() => _swap(_msgs.firstWhere((x) => x.id == old.id, orElse: () => old), old)) : null);
     }
