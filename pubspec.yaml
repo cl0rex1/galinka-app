@@ -16,6 +16,7 @@ dependencies:
   http: ^1.7.0
   material_ui: ^1.1.0
   path_provider: ^2.1.6
+  openmls: 4.2.0
   photo_manager: ^3.12.0
   record: ^7.2.0
   shared_preferences: 2.5.5

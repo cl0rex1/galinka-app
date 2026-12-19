@@ -17,6 +17,10 @@ enum KeyState {
   ready,
 }
 
+/// Всё, что нужно шифрованию чатов от ключей: устройство с подписью главного ключа, открытый главный ключ,
+/// ключ архива и ключ базы групп.
+typedef DeviceKeys = ({String id, List<int> seed, List<int> public, List<int> signature, List<int> master, List<int> archive, List<int> groups});
+
 typedef Ask = Future<dynamic> Function(String method, String path, {Object? body});
 
 /// Ключи сквозного шифрования этого устройства.
@@ -146,6 +150,23 @@ class Keys extends ChangeNotifier {
     return true;
   }
 
+  /// Ключи этого устройства; null, пока оно не готово.
+  Future<DeviceKeys?> get device async {
+    final mine = _mine;
+    if (state != KeyState.ready || mine == null) return null;
+    if (mine['groups'] == null) await _keep(mine..['groups'] = _random(32)); // ключи созданы до зашифрованных чатов
+    final d = await _device();
+    return (
+      id: d['id'] as String,
+      seed: base64Decode(mine['device_key'] as String),
+      public: base64Decode(d['key'] as String),
+      signature: base64Decode(d['signature'] as String),
+      master: base64Decode(await _public(mine['master'])),
+      archive: base64Decode(mine['archive'] as String),
+      groups: base64Decode(mine['groups'] as String),
+    );
+  }
+
   static Future<void> _keep(Json mine) => _secure.write(key: _name, value: jsonEncode(mine));
 
   static String _random(int n) => base64Encode(SecretKeyData.random(length: n).bytes);
@@ -158,6 +179,7 @@ class Keys extends ChangeNotifier {
     return {
       'device': '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}',
       'device_key': _random(32),
+      'groups': _random(32),
     };
   }
 

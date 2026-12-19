@@ -1039,7 +1039,7 @@ class _RecoveryPageState extends State<RecoveryPage> {
         ),
       ]),
       const _Note('Код вернёт зашифрованные чаты, если вы потеряете телефон. Запишите его на бумаге или сохраните в менеджере паролей и никому не показывайте.'),
-      const _Note('Galinka не знает ваш код и не сможет его восстановить. Пока чаты ещё не шифруются, но код можно сохранить заранее.'),
+      const _Note('Galinka не знает ваш код и не сможет его восстановить.'),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
         child: Column(children: [
