@@ -367,6 +367,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _onEvent(Map<String, dynamic> e) {
     if (e['type'] == 'connected') {
       _load();
+      if (_people.isEmpty) _meet(); // чат открыли без связи
       return;
     }
     if (e['chatId'] != widget.chat.id) return;
@@ -908,9 +909,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     super.initState();
     _input.addListener(() => setState(() {}));
     if (_live != null) {
-      if (widget.chat.group) {
-        _live.members(widget.chat.id!).then((all) => mounted ? setState(() => _people = {for (final c in all) c.id: c}) : null, onError: (_) {});
-      }
+      _meet();
       _live.addListener(_redraw);
       _sub = _live.events.listen(_onEvent);
       _input.addListener(_tellTyping);
@@ -932,6 +931,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
       // Лента встаёт на место после въезда экрана: так он не дёргается.
       _load().then((_) => opened).then((_) => mounted && f != null ? _jumpTo(f) : null);
     }
+  }
+
+  /// Имена и фото участников группы.
+  void _meet() {
+    if (widget.chat.group) _live!.members(widget.chat.id!).then((all) => mounted ? setState(() => _people = {for (final c in all) c.id: c}) : null, onError: (_) {});
   }
 
   void _redraw() => setState(() {});
