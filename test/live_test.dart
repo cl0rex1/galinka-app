@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Directory, FileSystemException;
 import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -15,6 +16,7 @@ import 'package:messenger/conversation.dart';
 import 'package:messenger/home.dart';
 import 'package:messenger/live.dart';
 import 'package:messenger/media.dart';
+import 'package:messenger/store.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -60,7 +62,11 @@ class FakeServer {
             },
           ]);
         }
-        if (path == '/api/chats/c1/messages' && r.method == 'GET') return reply(200, messages);
+        if (path == '/api/chats/c1/messages' && r.method == 'GET') {
+          final before = messages.indexWhere((m) => m['id'] == r.url.queryParameters['before']);
+          final upTo = before < 0 ? messages : messages.sublist(0, before);
+          return reply(200, upTo.sublist(upTo.length > 60 ? upTo.length - 60 : 0));
+        }
         if (path == '/api/chats/c1/messages') {
           sent.add(jsonDecode(text) as Map<String, dynamic>);
           return reply(201, {'id': 'mine${sent.length}'});
@@ -85,7 +91,7 @@ class FakeServer {
       });
 }
 
-Future<FakeServer> start(WidgetTester t, Widget home) async {
+Future<FakeServer> start(WidgetTester t, Widget screen) async {
   SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
   FlutterSecureStorage.setMockInitialValues({});
   t.view.physicalSize = const Size(1800, 2532);
@@ -94,13 +100,20 @@ Future<FakeServer> start(WidgetTester t, Widget home) async {
   final server = FakeServer();
   Api.server = 'http://galinka.test';
   Api.client = server.client;
+  final home = Store.home = Directory.systemTemp.createTempSync('galinka-live');
   addTearDown(() {
     Api.server = '';
     Api.token = null;
     Live.i = null;
+    Store.home = null;
+    try {
+      home.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Windows не отдаёт файл, который ещё пишется; папка временная.
+    }
   });
   final a = await Appearance.load();
-  await t.pumpWidget(AppearanceHost(appearance: a, builder: (_, p) => MaterialApp(home: home)));
+  await t.pumpWidget(AppearanceHost(appearance: a, builder: (_, p) => MaterialApp(home: screen)));
   await t.pump(const Duration(seconds: 1));
   return server;
 }
@@ -176,6 +189,23 @@ void main() {
     server.push({'type': 'refresh', 'chatId': 'c1', 'deletedId': 'm2'});
     await settle(t);
     expect(find.textContaining('Вижу', findRichText: true), findsNothing);
+    await finish(t);
+  });
+
+  testWidgets('без сети чат сразу открывается из базы, а новое потом встаёт следом', (t) async {
+    final server = await start(t, const SizedBox());
+    await signIn(t);
+    await settle(t);
+    server.online = false;
+    server.events.addError(http.ClientException('обрыв'));
+    await settle(t, 3);
+    await t.pumpWidget(AppearanceHost(appearance: await Appearance.load(), builder: (_, p) => MaterialApp(home: ConversationScreen(chat: Live.i!.chats.single))));
+    expect(find.textContaining('Привет с сервера', findRichText: true), findsOneWidget); // в первом же кадре
+    server.messages.add(FakeServer.msg('m2', 'u2', 'Пока вас не было', 7));
+    server.online = true;
+    await settle(t, 100);
+    expect(find.textContaining('Привет с сервера', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Пока вас не было', findRichText: true), findsOneWidget);
     await finish(t);
   });
 
