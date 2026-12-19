@@ -92,12 +92,20 @@ class Relay {
         }
         return {'n': n};
       case 'POST /chats/c/messages':
-        final id = b['nonce'] as String, s = b['secure'] as Json;
-        if (rows.containsKey(id)) return {'id': id};
-        check(s);
-        rows[id] = {'id': id, 'chat_id': 'c', 'secure': true, 'sender_id': user, 'body': 'Сообщение зашифровано.', 'created_at': '2026-01-01T00:00:00Z'};
-        archive['$user/$id'] = {'n': add({'epoch': s['epoch'], 'device': device, 'message': id, 'data': s['data']}), 'data': s['archive']};
-        return {'id': id};
+        final all = [...?(b['before'] as List?)?.cast<Json>(), b];
+        if (rows.containsKey(b['nonce'])) return {'id': b['nonce']};
+        for (final m in all) {
+          check(m['secure'] as Json);
+        }
+        for (final m in all) {
+          final id = m['nonce'] as String, s = m['secure'] as Json;
+          rows[id] = {
+            'id': id, 'chat_id': 'c', 'secure': true, 'sender_id': user, 'body': 'Сообщение зашифровано.', 'created_at': '2026-01-01T00:00:00Z',
+            if (m['fileId'] != null) 'file': {'id': m['fileId'], 'name': 'Зашифрованный файл', 'size': 1, 'as_file': true},
+          };
+          archive['$user/$id'] = {'n': add({'epoch': s['epoch'], 'device': device, 'message': id, 'data': s['data']}), 'data': s['archive']};
+        }
+        return {'id': b['nonce']};
       case 'POST /chats/c/secure/events':
         check(b);
         final n = add({'epoch': b['epoch'], 'device': device, 'message': b['on'], 'data': b['data']});
@@ -259,6 +267,36 @@ void main() {
     expect(await b.text('m6'), 'ты снова тут');
     await b.secure.send('c', 'm7', body: 'да');
     expect([await a.text('m7'), await a2.text('m7'), await b2.text('m7')], everyElement('да'));
+  });
+
+  test('файлы: описание и ключ едут внутри, альбом уходит разом, лишнее отбрасывается', () async {
+    relay.members.addAll(['anna', 'boris']);
+    final a = await phone('anna'), b = await phone('boris');
+    await a.secure.enable('c');
+    Json file(int n) => {
+          'id': '0000000$n-0000-4000-8000-000000000000', 'key': base64Encode(List.filled(32, n)), 'name': 'Фото $n.jpg', 'mime': 'image/jpeg', 'size': n,
+          'as_file': false, 'width': 4, 'height': 3, 'thumb': 'data:image/png;base64,AAAA',
+        };
+    await a.secure.send('c', 'p2', body: 'Закат', reply: {'id': 'x', 'from': 'boris', 'name': 'Борис', 'text': 'Покажи'}, files: [(id: 'p1', file: file(1)), (id: 'p2', file: file(2))]);
+    final m1 = (await b.see('p1'))!, m2 = (await b.see('p2'))!;
+    expect([m1['body'], m2['body'], (m1['reply'] as Json)['body'], m2['reply']], ['', 'Закат', 'Покажи', null]);
+    expect([m1['file'], m2['file']], [file(1), file(2)]);
+    expect((await a.see('p1'))!['file'], file(1));
+    for (final open in ['Фото', 'jpeg', file(1)['key'] as String]) {
+      expect(jsonEncode([relay.log, relay.rows, relay.archive.values.toList()]), isNot(contains(open)));
+    }
+    // Правка подписи не теряет снимок.
+    await a.secure.edit('c', 'p2', 'Рассвет');
+    expect([(await b.see('p2'))!['body'], (await b.see('p2'))!['file']], ['Рассвет', file(2)]);
+    // Файл, который приписал сервер, не показываем.
+    await a.secure.send('c', 'm1', body: 'Просто текст');
+    relay.rows['m1']!['file'] = file(3);
+    expect((await b.see('m1'))!['file'], isNull);
+
+    final odd = Secure.cleanFile({...file(1), 'name': '../../x\u0000.sh', 'thumb': 'data:image/png;base64,!', 'waveform': [99, 'x'], 'seconds': -1, 'evil': 1});
+    expect([odd['name'], odd['thumb'], odd['waveform'], odd['seconds'], odd['evil']], ['.._.._x_.sh', null, [31, 0], null, null]);
+    expect(() => Secure.cleanFile({...file(1), 'id': '../avatars/1'}), throwsFormatException);
+    expect(() => Secure.cleanFile({...file(1), 'key': 'AAAA'}), throwsFormatException);
   });
 
   test('группа: вышедший не читает новое, вступивший — старое, чужое устройство не попадает', () async {

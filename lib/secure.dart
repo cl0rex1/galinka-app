@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' show Chacha20, Ed25519, SecretBox, SecretKey, Signature, SimplePublicKey, KeyPairType;
@@ -264,6 +265,7 @@ class Secure {
       return _store.keep(id, chat, n, {
         'from': from,
         'body': p['body'] as String,
+        if (p['file'] case final Json f) 'file': cleanFile(f),
         if (reply != null) 'reply': {for (final k in ['id', 'from', 'name', 'text']) k: reply[k] as String},
         if (p['fwd'] case final String fwd) 'fwd': fwd,
       });
@@ -273,6 +275,35 @@ class Secure {
     final was = _store.secret(id);
     final now = _changed(was?.data, from, p);
     if (now != null) _store.keep(id, chat, was == null || n > was.n ? n : was.n, now);
+  }
+
+  /// Описание вложения прислал собеседник, а не сервер Galinka, поэтому оставляем только известное и проверенное.
+  static Json cleanFile(Json f) {
+    final id = f['id'] as String, key = f['key'] as String, name = f['name'] as String, size = f['size'] as int;
+    if (!RegExp(r'^[0-9a-f-]{36}$').hasMatch(id) || base64Decode(key).length != 32 || size < 0) throw const FormatException();
+    final plain = name.replaceAll(RegExp(r'[\x00-\x1f\x7f/\\]'), '_');
+    final thumb = f['thumb'], wave = f['waveform'], seconds = f['seconds'];
+    var small = thumb is String && thumb.length <= 4000 && thumb.startsWith('data:image/');
+    if (small) {
+      try {
+        base64Decode(thumb.substring(thumb.indexOf(',') + 1));
+      } on FormatException {
+        small = false;
+      }
+    }
+    return {
+      'id': id,
+      'key': key,
+      'size': size,
+      'name': plain.isEmpty ? 'Файл' : plain.substring(0, math.min(180, plain.length)),
+      'mime': '${f['mime'] ?? ''}',
+      'as_file': f['as_file'] == true,
+      for (final k in ['width', 'height'])
+        if (f[k] case final int v when v > 0) k: v,
+      if (small) 'thumb': thumb,
+      if (wave is List && wave.length <= 200) 'waveform': [for (final v in wave) v is num ? v.round().clamp(0, 31) : 0],
+      if (seconds is int && seconds > 0) 'seconds': seconds,
+    };
   }
 
   /// Правка и реакция затрагивают разное, поэтому их порядок не важен. null — менять нельзя или нечего.
@@ -341,11 +372,12 @@ class Secure {
     _absorb(chat ?? m['chat_id'] as String, id, sealed, await _unseal(id, sealed));
     final c = _store.secret(id)?.data, sender = m['sender_id'];
     // Автора называет шифр. Сервер приписал сообщение другому — не показываем.
-    if (c == null || sender != null && sender != c['from']) return {...m, 'locked': true}..remove('sealed');
+    if (c == null || sender != null && sender != c['from']) return {...m, 'locked': true, 'file': null}..remove('sealed');
     final reply = c['reply'] as Json?, reactions = c['reactions'] as Json? ?? const {};
     return {
       ...m,
       'body': c['body'],
+      'file': c['file'],
       if (c['edited'] == true) 'edited_at': m['edited_at'] ?? m['created_at'],
       'forwarded_from': c['fwd'],
       'reply': reply == null
@@ -468,9 +500,9 @@ class Secure {
         }
       });
 
-  /// Зашифровать [p] для нынешнего состава и отдать [post]. Сервер принимает только то, что прочитают все устройства чата и никто сверх того:
+  /// Собрать запрос [post], зашифровав его части для нынешнего состава. Сервер принимает только то, что прочитают все устройства чата и никто сверх того:
   /// на отказ догоняем ряд, поправляем состав и повторяем.
-  Future<dynamic> _deliver(String chat, String id, Json p, Json Function() archive, Future<dynamic> Function(Json secure) post) async {
+  Future<dynamic> _deliver(String chat, Future<dynamic> Function(Future<Json> Function(String id, Json p, Json archive) lock) post) async {
     for (var n = 0; n < 6; n++) {
       if (n > 0 || !_settled.contains(chat) || !await _has(chat)) {
         for (var k = 0;; k++) {
@@ -484,13 +516,12 @@ class Secure {
           }
         }
       }
-      final secure = {
-        'epoch': await _epoch(chat),
-        'data': base64Encode((await _engine.createMessage(groupIdBytes: _group(chat), signerBytes: _signer, message: utf8.encode(jsonEncode(p)))).ciphertext),
-        'archive': await _seal(id, archive()),
-      };
       try {
-        return await post(secure);
+        return await post((id, p, archive) async => {
+              'epoch': await _epoch(chat),
+              'data': base64Encode((await _engine.createMessage(groupIdBytes: _group(chat), signerBytes: _signer, message: utf8.encode(jsonEncode(p)))).ciphertext),
+              'archive': await _seal(id, archive),
+            });
       } on ApiError catch (e) {
         if (e.status != 409) rethrow;
       }
@@ -498,18 +529,32 @@ class Secure {
     throw _busy;
   }
 
-  /// Отправить сообщение. [id] придумывает отправитель: он же — номер сообщения на сервере. [extra] — вложения.
-  Future<Json> send(String chat, String id, {required String body, Json? reply, String? fwd, Json extra = const {}}) => _alone(chat, () async {
-        final content = {'body': body, 'reply': ?reply, 'fwd': ?fwd}, mine = {'from': _me, ...content};
-        final r = await _deliver(chat, id, {'id': id, ...content}, () => mine, (secure) => _ask('POST', '/chats/$chat/messages', body: {'nonce': id, 'secure': secure, ...extra}));
-        if (_store.secret(id) == null) _store.keep(id, chat, 0, mine, kept: true);
+  /// Отправить сообщение. [id] придумывает отправитель: он же — номер сообщения на сервере.
+  /// [files] — вложения: каждое едет своим сообщением, уходят все вместе. Ответ — в первом, текст — в последнем, с номером [id].
+  Future<Json> send(String chat, String id, {required String body, Json? reply, String? fwd, List<({String id, Json file})> files = const []}) => _alone(chat, () async {
+        final parts = <(String, Json)>[
+          for (final (i, f) in files.indexed)
+            if (i < files.length - 1) (f.id, {'body': '', 'file': f.file, if (i == 0) 'reply': ?reply, 'fwd': ?fwd}),
+          (id, {'body': body, if (files.isNotEmpty) 'file': files.last.file, if (files.length < 2) 'reply': ?reply, 'fwd': ?fwd}),
+        ];
+        final r = await _deliver(chat, (lock) async {
+          final all = [
+            for (final (id, c) in parts)
+              {'nonce': id, 'fileId': ?(c['file'] as Json?)?['id'], 'secure': await lock(id, {'id': id, ...c}, {'from': _me, ...c})},
+          ];
+          return _ask('POST', '/chats/$chat/messages', body: {...all.last, if (all.length > 1) 'before': all.sublist(0, all.length - 1)});
+        });
+        for (final (id, c) in parts) {
+          if (_store.secret(id) == null) _store.keep(id, chat, 0, {'from': _me, ...c}, kept: true);
+        }
         return r as Json;
       });
 
   Future<void> _change(String chat, String id, Json p) => _alone(chat, () async {
         Json next() => _changed(_store.secret(id)?.data, _me, p) ?? (throw const ApiError(400, 'Это сообщение не изменить: оно не расшифровано.'));
         next();
-        final r = await _deliver(chat, id, {'on': id, ...p}, next, (secure) => _ask('POST', '/chats/$chat/secure/events', body: {'on': id, ...secure})) as Json;
+        final r = await _deliver(
+            chat, (lock) async => _ask('POST', '/chats/$chat/secure/events', body: {'on': id, ...await lock(id, {'on': id, ...p}, next())})) as Json;
         _store.keep(id, chat, r['n'] as int, next(), kept: true);
       });
 

@@ -55,8 +55,8 @@ class Msg {
   /// То же сообщение с новым текстом и пометкой «изм.».
   Msg withText(String t) => copyWith(text: t, edited: true);
 
-  Msg copyWith({String? text, String? time, bool? edited, bool? read, Sent? state, String? id, String? nonce, DateTime? at}) => Msg(text ?? this.text, time ?? this.time,
-      author: author, read: read ?? this.read, reply: reply, wave: wave, seconds: seconds, photos: photos, remote: remote, album: album, file: file, audio: audio,
+  Msg copyWith({String? text, String? time, bool? edited, bool? read, Sent? state, String? id, String? nonce, DateTime? at, RemoteFile? remote}) => Msg(text ?? this.text, time ?? this.time,
+      author: author, read: read ?? this.read, reply: reply, wave: wave, seconds: seconds, photos: photos, remote: remote ?? this.remote, album: album, file: file, audio: audio,
       edited: edited ?? this.edited, forwardFrom: forwardFrom,
       id: id ?? this.id, nonce: nonce ?? this.nonce, at: at ?? this.at, senderId: senderId, state: state ?? this.state, reactions: reactions);
 
@@ -545,7 +545,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (_live != null) {
       setState(_picked.clear);
       final ok = await _ask(() async {
-        final sent = await _live.forward(to, [for (final m in ms) for (final x in _albumOf(m)) if (x.id != null) x]);
+        final sent = await _live.forward(to, [for (final m in ms) for (final x in _albumOf(m)) if (x.id != null) x], loading: () => mounted ? _toast('Готовим файлы к пересылке…', Ic.forward) : null);
         if (mounted && to.id == widget.chat.id) sent.forEach(_post);
         return true;
       });
@@ -702,10 +702,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
     final audio = await _recorder.stop();
     if (audio == null || !mounted) return;
-    final m = Msg('', _now(), wave: wave, seconds: (ms / 1000).round(), audio: audio, reply: _reply);
+    final m = Msg('', _now(), wave: wave, seconds: (ms / 1000).round(), audio: _live == null || kIsWeb ? audio : null, reply: _reply);
     if (_live == null) return _post(m);
     try {
       final bytes = kIsWeb ? await http.readBytes(Uri.parse(audio)) : await File(audio).readAsBytes();
+      if (!kIsWeb) unawaited(File(audio).delete().then<void>((_) {}, onError: (_) {})); // дальше запись живёт в памяти
       if (mounted) _post(_live.post(widget.chat.id!, m, [Outgoing.voice(bytes)]));
     } on Exception {
       if (mounted) _toast('Запись не прочиталась. Попробуйте ещё раз', Ic.info);

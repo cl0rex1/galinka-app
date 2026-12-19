@@ -162,10 +162,11 @@ class _VoiceBodyState extends State<VoiceBody> with SingleTickerProviderStateMix
     if (widget.audio case final a?) _open(a);
   }
 
-  void _open(String a) {
+  /// [a] — путь или ссылка, у зашифрованной записи — байты.
+  void _open(Object a) {
     _player = AudioPlayer()
       ..setReleaseMode(ReleaseMode.stop)
-      ..setSource(kIsWeb ? UrlSource(a) : DeviceFileSource(a));
+      ..setSource(a is Uint8List ? BytesSource(a, mimeType: 'audio/mp4') : kIsWeb ? UrlSource(a as String) : DeviceFileSource(a as String));
     // У записи из браузера длины в файле может не быть — тогда берём ту, что намерили при записи.
     _player!.onDurationChanged.listen((d) => mounted ? setState(() => _length = d) : null);
     // События приходят и после dispose — отсюда проверки mounted.

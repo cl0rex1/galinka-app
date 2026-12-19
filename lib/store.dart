@@ -15,7 +15,7 @@ typedef Held = ({String nonce, String chat, Map<String, dynamic> data});
 /// База на устройстве: список чатов, переписка и неотправленное. Сообщения лежат такими, какими их прислал сервер.
 /// История каждого чата сплошная — от самого старого известного сообщения до последнего, без дыр.
 /// Файл базы зашифрован, ключ лежит в защищённом хранилище системы (на Android — Keystore).
-/// ponytail: вложения неотправленных лежат рядом открытыми, их закроет шифрование файлов.
+/// Вложения неотправленных лежат рядом, каждое под своим ключом из базы.
 /// Сбой базы приложению не мешает: читать нечего, запись пропускается.
 class Store {
   Store._(this._db, this._files);
@@ -232,6 +232,14 @@ class Store {
           ORDER BY at DESC, n DESC LIMIT ?5''', [chat, _now, before, through, through == null ? limit : -1]);
         return [for (final x in r.rows.reversed) _json(x[0])];
       });
+
+  /// Сообщения зашифрованного чата с вложениями, новые сверху: сервер не знает, где там фото, а где голосовое.
+  List<Map<String, dynamic>> attached(String chat) => _safe(const [], () => [
+        for (final x in _db.select(
+            r"SELECT json FROM messages WHERE chat = ? AND (expires IS NULL OR expires > ?) AND json_extract(json, '$.secure') = 1 AND json_extract(json, '$.file') IS NOT NULL ORDER BY at DESC, n DESC LIMIT 500",
+            [chat, _now]).rows)
+          _json(x[0]),
+      ]);
 
   /// Поиск по тексту, новые сверху; [chat] — только в нём.
   List<Map<String, dynamic>> search(String q, {String? chat}) => _safe(const [], () => [

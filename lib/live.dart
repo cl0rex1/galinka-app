@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:io' show FileSystemException;
 import 'dart:math' as math;
 
@@ -9,6 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'cipher.dart';
 import 'attach.dart';
 import 'contacts.dart';
 import 'conversation.dart';
@@ -223,15 +225,18 @@ class Live extends ChangeNotifier {
       try {
         final files = [
           for (final (n, f) in (data['files'] as List).cast<Json>().indexed)
-            Outgoing(f['name'] as String, f['type'] as String, await store.file(nonce, n).readAsBytes(), asFile: f['asFile'] == true)
-              ..uploadId = f['uploadId'] as String?
-              ..kept = true,
+            if (f['info'] case final Json info)
+              Outgoing.ready(info, id: f['id'] as String)
+            else
+              await _kept(store.file(nonce, n), f),
         ];
         final reply = data['reply'] as Json?, at = DateTime.parse(data['at'] as String).toLocal(), wave = data['wave'] as List?, one = files.firstOrNull;
         if (files.isNotEmpty) {
           _files[nonce] = files;
           progress[nonce] = ValueNotifier(0);
         }
+        final photo = wave == null && one != null && one.type.startsWith('image/') && !one.asFile;
+        final ready = one != null && one.ready ? _medias([for (final f in files) f.info!]) : null;
         (outbox[chat] ??= []).add(Msg(
           data['text'] as String,
           clock(at),
@@ -242,16 +247,25 @@ class Live extends ChangeNotifier {
           forwardFrom: data['fwd'] as String?,
           wave: wave == null ? null : [for (final v in wave) (v as num).toDouble()],
           seconds: data['seconds'] as int? ?? 0,
-          audio: wave == null ? null : store.file(nonce, 0).path,
-          photos: one == null || one.asFile || wave != null ? null : [for (final f in files) f.bytes],
-          file: one != null && one.asFile ? (name: one.name, size: formatSize(one.bytes.length)) : null,
+          remote: ready?.remote ?? (wave == null ? null : _inMemory(nonce, one!)),
+          photos: ready != null ? ready.photos : photo ? [for (final f in files) f.bytes] : null,
+          file: ready != null ? ready.file : one == null || photo || wave != null ? null : (name: one.name, size: formatSize(one.bytes.length)),
         ));
-      } on FileSystemException {
+      } on Exception {
         unawaited(store.release(nonce, (data['files'] as List).length)); // вложение пропало — отправлять нечего
       }
     }
     store.sweep();
+    unawaited(Media.dropLeftovers());
     _flush(); // связь могла появиться, пока читали диск
+  }
+
+  static Future<Outgoing> _kept(File file, Json f) async {
+    final raw = await file.readAsBytes(), key = f['key'] as String?, k = key == null ? null : base64Decode(key);
+    return Outgoing(f['name'] as String, f['type'] as String, k == null ? raw : await FileCipher.open(k, raw), asFile: f['asFile'] == true, key: k, id: f['id'] as String?)
+      ..uploadId = f['uploadId'] as String?
+      ..sealed = f['sealed'] == true
+      ..kept = true;
   }
 
   /// Запомнить неотправленное. Сообщение с вложениями — только когда все они уже на диске.
@@ -265,7 +279,10 @@ class Live extends ChangeNotifier {
       if (m.reply case final r?) 'reply': {'id': r.id, 'text': r.preview, 'author': r.author, 'from': r.senderId},
       'fwd': ?m.forwardFrom,
       if (m.wave != null) ...{'wave': m.wave, 'seconds': m.seconds},
-      'files': [for (final f in files) {'name': f.name, 'type': f.type, 'asFile': f.asFile, 'uploadId': f.uploadId}],
+      'files': [for (final f in files) {
+            'id': f.id, 'name': f.name, 'type': f.type, 'asFile': f.asFile, 'uploadId': f.uploadId, 'key': base64Encode(f.key), 'sealed': f.sealed,
+            if (f.ready) 'info': f.info,
+          }],
     });
   }
 
@@ -274,7 +291,9 @@ class Live extends ChangeNotifier {
     if (store == null) return;
     try {
       for (final (n, f) in files.indexed) {
-        await store.file(nonce, n).writeAsBytes(f.bytes, flush: true);
+        if (f.kept) continue;
+        await store.file(nonce, n).writeAsBytes(await f.closed, flush: true);
+        if (!isSecure(chat)) f.free();
       }
     } on FileSystemException {
       return; // нет места: сообщение уйдёт, если приложение не закроют
@@ -306,6 +325,7 @@ class Live extends ChangeNotifier {
     for (final k in ['me_name', 'me_login', 'me_about']) {
       Prefs.i.set(k, '');
     }
+    Media.keys.clear();
     unawaited(Media.clear()); // выход не ждёт диска
     await _prefs.remove(_accountKey).catchError((_) {});
     if (kIsWeb) return;
@@ -633,7 +653,8 @@ class Live extends ChangeNotifier {
   static ({List<Object>? photos, FileInfo? file, RemoteFile? remote, List<double>? wave, int seconds}) _media(Json? f) {
     if (f == null) return (photos: null, file: null, remote: null, wave: null, seconds: 0);
     final id = f['id'] as String, name = f['name'] as String, mime = f['mime'] as String? ?? '', size = f['size'] as int? ?? 0;
-    final remote = (id: id, name: name, size: size), shown = f['as_file'] != true;
+    if (f['key'] case final String key) Media.keys[id] = base64Decode(key);
+    final remote = (id: id, name: name, size: size, info: f), shown = f['as_file'] != true;
     if (shown && mime.startsWith('image/')) {
       final thumb = f['thumb'] as String?;
       final small = thumb == null ? null : base64Decode(thumb.substring(thumb.indexOf(',') + 1));
@@ -642,17 +663,37 @@ class Live extends ChangeNotifier {
     if (shown && mime.startsWith('audio/') && name.startsWith('Голосовое-')) {
       // Громкость сервер отдаёт числами 0…31. Длины не отдаёт: считаем по размеру (64 кбит/с), точную скажет проигрыватель.
       final bars = [for (final v in f['waveform'] as List? ?? const []) (v as num) / 31];
-      return (photos: null, file: null, remote: remote, wave: bars.isEmpty ? List.filled(36, .2) : compressWave(bars), seconds: math.max(1, (size / 8000).round()));
+      return (photos: null, file: null, remote: remote, wave: bars.isEmpty ? List.filled(36, .2) : compressWave(bars), seconds: f['seconds'] as int? ?? math.max(1, (size / 8000).round()));
     }
     return (photos: null, file: (name: name, size: formatSize(size)), remote: remote, wave: null, seconds: 0);
   }
 
+  /// Несколько снимков одного сообщения или единственное вложение.
+  static ({List<Object>? photos, FileInfo? file, RemoteFile? remote, List<double>? wave, int seconds}) _medias(List<Json> all) {
+    final each = [for (final f in all) _media(f)], one = each.first;
+    return one.photos == null ? one : (photos: [for (final m in each) ...?m.photos], file: null, remote: one.remote, wave: null, seconds: 0);
+  }
+
   /// Вложения чата для профиля, новые сверху: `media`, `file` или `voice`.
-  /// ponytail: последние 60; листание по `cursor` — когда кому-то понадобится дальше.
+  /// ponytail: последние 60; листание по `cursor` — когда кому-то понадобится дальше. Зашифрованные — те, что уже есть на устройстве.
   Future<List<Msg>> attachments(String chat, String type) async {
-    final r = await call('GET', '/chats/$chat/media', query: {'type': type}) as Json;
+    final secret = [
+      for (final m in _store?.attached(chat) ?? const <Json>[])
+        if (_media(m['file'] as Json) case final a when switch (type) { 'media' => a.photos, 'voice' => a.wave, _ => a.file } != null) m,
+    ];
+    final Json r;
+    try {
+      r = await call('GET', '/chats/$chat/media', query: {'type': type}) as Json;
+    } on ApiError {
+      if (secret.isEmpty) rethrow;
+      return _attached(secret);
+    }
+    return _attached(_both((r['items'] as List).cast(), secret));
+  }
+
+  static List<Msg> _attached(List<Json> rows) {
     return [
-      for (final x in (r['items'] as List).cast<Json>())
+      for (final x in rows)
         if (_media(x['file'] as Json?) case final a) Msg('', '', id: x['id'] as String, photos: a.photos, file: a.file, remote: a.remote, wave: a.wave, seconds: a.seconds),
     ];
   }
@@ -701,16 +742,23 @@ class Live extends ChangeNotifier {
 
   /// Отправить сообщение, с вложениями или без: оно сразу встаёт в ленту и уходит само.
   Msg post(String chat, Msg draft, [List<Outgoing> files = const []]) {
-    final at = DateTime.now(), nonce = _uuid();
-    final m = draft.copyWith(time: clock(at), at: at, nonce: nonce, state: Sent.sending);
+    final at = DateTime.now(), nonce = newId();
+    final voice = draft.wave != null && draft.audio == null && files.isNotEmpty && !files.first.ready ? files.first : null;
+    final m = draft.copyWith(time: clock(at), at: at, nonce: nonce, state: Sent.sending, remote: voice == null ? null : _inMemory(nonce, voice));
     if (files.isNotEmpty) {
       _files[nonce] = files;
       progress[nonce] = ValueNotifier(0);
     }
     (outbox[chat] ??= []).add(m);
     files.isEmpty ? _keep(chat, m) : unawaited(_keepFiles(chat, nonce, files));
-    unawaited(_drain(chat, files: files.isNotEmpty));
+    unawaited(_drain(chat, files: _heavy(nonce)));
     return m;
+  }
+
+  /// Неотправленное голосовое играет из памяти: открытой записи на диске нет.
+  static RemoteFile _inMemory(String nonce, Outgoing f) {
+    Media.local['/files/$nonce'] = f.bytes;
+    return (id: nonce, name: f.name, size: f.bytes.length, info: const {});
   }
 
   /// Повторить то, что не ушло.
@@ -719,8 +767,11 @@ class Live extends ChangeNotifier {
     if (i < 0) return;
     _keep(chat, box![i] = box[i].copyWith(state: Sent.sending));
     _events.add({'type': 'sending', 'chatId': chat, 'nonce': m.nonce});
-    unawaited(_drain(chat, files: _files.containsKey(m.nonce)));
+    unawaited(_drain(chat, files: _heavy(m.nonce)));
   }
+
+  /// Есть что загружать: такие сообщения идут своей очередью.
+  bool _heavy(String? nonce) => _files[nonce]?.any((f) => !f.ready) ?? false;
 
   void drop(String chat, Msg m) {
     outbox[chat]?.removeWhere((x) => x.nonce == m.nonce);
@@ -750,21 +801,29 @@ class Live extends ChangeNotifier {
     }
   }
 
-  /// Загрузить то, что ещё не загружено; вернуть номера файлов. null — отправку тем временем отменили.
-  Future<List<String>?> _upload(String chat, String nonce) async {
+  /// Загрузить то, что ещё не загружено: в зашифрованный чат — закрытым. false — отправку тем временем отменили.
+  Future<bool> _upload(String chat, String nonce) async {
     final files = _files[nonce];
-    if (files == null) return null;
-    final total = files.fold(0, (n, f) => n + f.bytes.length);
+    if (files == null) return false;
+    final total = files.fold(0, (n, f) => n + f.bytes.length), secure = isSecure(chat);
     var before = 0;
     for (final f in files) {
-      final size = f.bytes.length, part = size <= 4 * 1024 * 1024 ? 256 * 1024 : 2 * 1024 * 1024;
+      if (f.ready) continue;
+      // Чат зашифровали, пока файл грузился открытым: начинаем заново.
+      if (f.sealed != secure) {
+        f
+          ..uploadId = f.fileId = f.info = null
+          ..sealed = secure;
+      }
+      final data = secure && f.fileId == null ? await f.closed : f.bytes;
+      final size = data.length, part = size <= 4 * 1024 * 1024 ? 256 * 1024 : 2 * 1024 * 1024;
       while (f.fileId == null) {
-        if (_stopped || _files[nonce] == null) return null;
+        if (_stopped || _files[nonce] == null) return false;
+        var at = 0;
         try {
-          var at = 0;
           if (f.uploadId == null) {
-            final meta = f.type.startsWith('image/') && !f.asFile ? await photoMeta(f.bytes) : null;
-            f.uploadId = (await call('POST', '/chats/$chat/uploads', body: {'name': f.name, 'type': f.type, 'size': size, ...?meta}) as Json)['id'] as String;
+            final about = secure ? {'name': 'Файл', 'secure': true} : {'name': f.name, 'type': f.type, if (f.photo) ...?await photoMeta(f.bytes)};
+            f.uploadId = (await call('POST', '/chats/$chat/uploads', body: {...about, 'size': size}) as Json)['id'] as String;
             if (outbox[chat]?.where((x) => x.nonce == nonce).firstOrNull case final m?) _keep(chat, m); // после перезапуска загрузка продолжится
           } else {
             final had = await call('GET', '/uploads/${f.uploadId}') as Json;
@@ -772,10 +831,10 @@ class Live extends ChangeNotifier {
             if (had['file'] != null) f.fileId = f.uploadId;
           }
           while (at < size && f.fileId == null) {
-            if (_stopped || _files[nonce] == null) return null;
-            final chunk = Uint8List.sublistView(f.bytes, at, math.min(size, at + part));
+            if (_stopped || _files[nonce] == null) return false;
+            final chunk = Uint8List.sublistView(data, at, math.min(size, at + part));
             at = (await call('PUT', '/uploads/${f.uploadId}', query: {'offset': '$at'}, body: chunk, wait: const Duration(seconds: 60)) as Json)['offset'] as int;
-            progress[nonce]?.value = (before + at) / total;
+            progress[nonce]?.value = math.min(1, (before + at) / total);
           }
           if (f.fileId == null) {
             final done = await call('POST', '/uploads/${f.uploadId}/finish', query: {if (f.asFile) 'asFile': '1'}, body: const {}, wait: const Duration(seconds: 90)) as Json;
@@ -785,15 +844,25 @@ class Live extends ChangeNotifier {
           // 409 — часть уже дошла, хотя ответ потерялся: спросим, докуда. 404 — начатое устарело: начнём заново.
           if (e.status == 404 && f.uploadId != null) {
             f.uploadId = null;
-          } else if (e.status != 409) {
-            rethrow;
+          } else if (e.status != 409 || f.uploadId == null || at >= size) {
+            rethrow; // последние два — отказ, а не «не с того места»
           }
         }
       }
-      if (f.type.startsWith('image/') && !f.asFile) Media.sent(f.fileId!, f.bytes);
-      before += size;
+      if (secure) {
+        final m = outbox[chat]?.where((x) => x.nonce == nonce).firstOrNull;
+        f
+          ..free()
+          ..info ??= {
+            'id': f.fileId, 'key': base64Encode(f.key), 'name': f.name, 'mime': f.type, 'size': f.bytes.length, 'as_file': f.asFile,
+            if (f.photo) ...?await photoMeta(f.bytes),
+            if (m?.wave case final wave?) ...{'waveform': [for (final v in wave) (v * 31).round().clamp(0, 31)], 'seconds': m!.seconds},
+          };
+      }
+      if (f.photo) Media.sent(f.fileId!, f.bytes);
+      before += f.bytes.length;
     }
-    return [for (final f in files) f.fileId!];
+    return _files[nonce] != null;
   }
 
   /// Сообщения чата уходят по одному, в порядке написания. Повтор безопасен: сервер узнаёт сообщение по nonce.
@@ -803,12 +872,11 @@ class Live extends ChangeNotifier {
     if (!_sending.add(lane)) return;
     try {
       while (!_stopped) {
-        final m = outbox[chat]?.where((x) => x.state == Sent.sending && _files.containsKey(x.nonce) == files).firstOrNull;
+        final m = outbox[chat]?.where((x) => x.state == Sent.sending && _heavy(x.nonce) == files).firstOrNull;
         if (m == null) return;
         try {
-          final ids = files ? await _upload(chat, m.nonce!) : null;
-          if (files && ids == null) continue;
-          final r = await _deliver(chat, m, {'fileIds': ?ids, if (ids != null && ids.length > 1) 'album': true});
+          final r = await _deliver(chat, m);
+          if (r == null) continue;
           drop(chat, m);
           if (!_stopped) _events.add({'type': 'sent', 'chatId': chat, 'nonce': m.nonce, 'id': r['id']});
         } on ApiError catch (e) {
@@ -823,9 +891,9 @@ class Live extends ChangeNotifier {
           if (i < 0) continue; // отменили, пока шёл запрос
           _keep(chat, box[i] = box[i].copyWith(state: Sent.failed));
           // Загруженное, но не отправленное сервер со временем убирает: повтор загрузит заново.
-          if (e.status == 404) {
+          if (e.status == 404 || e.status == 400) {
             for (final f in _files[m.nonce] ?? const <Outgoing>[]) {
-              f.uploadId = f.fileId = null;
+              if (!f.ready) f.uploadId = f.fileId = f.info = null;
             }
           }
           _events.add({'type': 'failed', 'chatId': chat, 'nonce': m.nonce, 'error': e.message});
@@ -836,7 +904,9 @@ class Live extends ChangeNotifier {
     }
   }
 
-  Future<Json> _deliver(String chat, Msg m, Json files) async {
+  /// null — отправку отменили.
+  Future<Json?> _deliver(String chat, Msg m) async {
+    final files = _files[m.nonce] ?? const <Outgoing>[];
     // Чат шифруется с первого сообщения после того, как у всех в нём появилась новая Galinka.
     if (!isSecure(chat) && _row(chat)?['encryptable'] == true) {
       if (await _safe() case final s?) {
@@ -849,7 +919,8 @@ class Live extends ChangeNotifier {
       if (s == null) {
         throw const ApiError(403, kIsWeb ? 'Этот чат зашифрован. Пишите в него из приложения на телефоне.' : 'Чтобы писать в этот чат, введите код восстановления в настройках.');
       }
-      return s.send(chat, m.nonce!, body: m.text, fwd: m.forwardFrom, extra: files,
+      if (files.isNotEmpty && !await _upload(chat, m.nonce!)) return null;
+      return s.send(chat, m.nonce!, body: m.text, fwd: m.forwardFrom, files: [for (final f in files) (id: f.id, file: f.info!)],
           reply: reply?.id == null
               ? null
               : {
@@ -860,13 +931,17 @@ class Live extends ChangeNotifier {
                 });
     }
     try {
-      return await call('POST', '/chats/$chat/messages',
-          body: {'body': m.text, 'nonce': m.nonce, 'replyTo': ?m.reply?.id, 'forwardedFrom': ?m.forwardFrom, ...files}) as Json;
+      if (files.isNotEmpty && !await _upload(chat, m.nonce!)) return null;
+      return await call('POST', '/chats/$chat/messages', body: {
+        'body': m.text, 'nonce': m.nonce, 'replyTo': ?m.reply?.id, 'forwardedFrom': ?m.forwardFrom,
+        if (files.isNotEmpty) 'fileIds': [for (final f in files) f.fileId],
+        if (files.length > 1) 'album': true,
+      }) as Json;
     } on ApiError catch (e) {
       if (e.status != 409) rethrow;
       await reload(); // чат могли зашифровать только что
       if (!isSecure(chat)) rethrow;
-      return _deliver(chat, m, files);
+      return _deliver(chat, m);
     }
   }
 
@@ -888,14 +963,41 @@ class Live extends ChangeNotifier {
   }
 
   /// Переслать. Обычное копирует сервер; зашифрованное он не прочитает, поэтому приложение отправляет заново. Вернёт отправленное им самим.
-  Future<List<Msg>> forward(ChatPreview to, List<Msg> ms) async {
+  /// Между зашифрованными чатами файл не загружается второй раз — едет только его ключ. Иначе его приходится скачать: об этом скажет [loading].
+  Future<List<Msg>> forward(ChatPreview to, List<Msg> ms, {void Function()? loading}) async {
     if (!isSecure(to.id) && !ms.any((m) => _store?.secret(m.id!) != null)) {
       await call('POST', '/chats/${to.id}/forward', body: {'messageIds': [for (final m in ms) m.id]});
       return const [];
     }
-    // ponytail: вложения — вместе с шифрованием файлов, четвёртый шаг docs/encryption.md.
-    if (ms.any((m) => m.remote != null || m.text.isEmpty)) throw const ApiError(400, 'Фото и файлы в зашифрованный чат и из него пока не переслать.');
-    return [for (final m in ms) post(to.id!, Msg(m.text, '', forwardFrom: m.forwardFrom ?? m.author ?? me['name'] as String))];
+    final groups = <List<Msg>>[];
+    for (final m in ms) {
+      final g = groups.lastOrNull;
+      final together = g != null && m.album != null && g.last.album == m.album && m.photos != null && g.last.photos != null && g.length < 10;
+      together ? g.add(m) : groups.add([m]);
+    }
+    final drafts = <(Msg, List<Outgoing>)>[];
+    for (final g in groups) {
+      final infos = <Json>[], files = <Outgoing>[];
+      for (final m in g) {
+        if (m.photos == null && m.file == null && m.wave == null) continue;
+        final info = _store?.secret(m.id!)?.data['file'] as Json? ?? m.remote?.info;
+        if (info == null) throw const ApiError(409, 'Это вложение только что ушло. Попробуйте через несколько секунд.');
+        infos.add(info);
+        if (info['key'] != null && isSecure(to.id)) {
+          files.add(Outgoing.ready(info));
+          continue;
+        }
+        _media(info); // запомнить ключ
+        loading?.call();
+        files.add(Outgoing(info['name'] as String, info['mime'] as String? ?? '', await Media.bytes('/files/${info['id']}'), asFile: info['as_file'] == true));
+      }
+      final a = infos.isEmpty ? null : _medias(infos), m = g.last;
+      drafts.add((
+        Msg(m.text, '', forwardFrom: m.forwardFrom ?? m.author ?? me['name'] as String, photos: a?.photos, file: a?.file, remote: a?.remote, wave: a?.wave, seconds: a?.seconds ?? 0),
+        files,
+      ));
+    }
+    return [for (final (m, files) in drafts) post(to.id!, m, files)];
   }
 
   Future<void> read(String chat, String messageId) => call('POST', '/chats/$chat/read', body: {'lastMessageId': messageId});
@@ -1002,13 +1104,4 @@ String seenText(String? seen) {
     1 => 'был(а) вчера в ${clock(t)}',
     _ => 'был(а) ${t.day} ${_months[t.month - 1]}',
   };
-}
-
-/// UUID v4 для nonce: случайный номер, по которому сервер узнаёт повтор того же сообщения.
-String _uuid() {
-  final r = math.Random.secure(), b = List.generate(16, (_) => r.nextInt(256));
-  b[6] = b[6] & 0x0f | 0x40;
-  b[8] = b[8] & 0x3f | 0x80;
-  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
-  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
 }
