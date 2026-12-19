@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart' show SecretKeyData;
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/common.dart';
 
@@ -12,6 +14,8 @@ typedef Held = ({String nonce, String chat, Map<String, dynamic> data});
 
 /// База на устройстве: список чатов, переписка и неотправленное. Сообщения лежат такими, какими их прислал сервер.
 /// История каждого чата сплошная — от самого старого известного сообщения до последнего, без дыр.
+/// Файл базы зашифрован, ключ лежит в защищённом хранилище системы (на Android — Keystore).
+/// ponytail: вложения неотправленных лежат рядом открытыми, их закроет шифрование файлов.
 /// Сбой базы приложению не мешает: читать нечего, запись пропускается.
 class Store {
   Store._(this._db, this._files);
@@ -24,27 +28,42 @@ class Store {
   /// Где лежит база; null — в папке приложения. Подменяют тесты.
   static Directory? home;
 
+  static const _keyName = 'db', _secure = FlutterSecureStorage();
+
+  static Future<String> _key({required bool fresh}) async {
+    if (!fresh) {
+      if (await _secure.read(key: _keyName) case final key?) return key;
+    }
+    final key = [for (final b in SecretKeyData.random(length: 32).bytes) b.toRadixString(16).padLeft(2, '0')].join();
+    await _secure.write(key: _keyName, value: key);
+    return key;
+  }
+
+  /// Без ключа от базы, даже недостёртой, толку нет.
+  static Future<void> forgetKey() => _secure.delete(key: _keyName);
+
   /// [fresh] — начать с чистой базы: вошёл человек, прежнее могло остаться от другого.
   static Future<Store?> open({bool fresh = false}) async {
     if (kIsWeb) return null;
     try {
       final dir = Directory('${(home ?? await getApplicationSupportDirectory()).path}/store');
       if (fresh && dir.existsSync()) dir.deleteSync(recursive: true);
+      final key = await _key(fresh: fresh);
       try {
-        return _open(dir);
+        return _open(dir, key);
       } on SqliteException {
-        // Файл базы испорчен: всё, кроме неотправленного, сервер отдаст заново.
+        // Файл базы испорчен или ключ к нему пропал: всё, кроме неотправленного, сервер отдаст заново.
         dir.deleteSync(recursive: true);
-        return _open(dir);
+        return _open(dir, key);
       }
     } catch (_) {
       return null;
     }
   }
 
-  static Store _open(Directory dir) {
+  static Store _open(Directory dir, String key) {
     dir.createSync(recursive: true);
-    final db = openDb('${dir.path}/galinka.db')!;
+    final db = openDb('${dir.path}/galinka.db', key)!;
     try {
       db.execute('''
         PRAGMA journal_mode = WAL;

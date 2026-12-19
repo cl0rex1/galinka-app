@@ -32,6 +32,10 @@ class FakeServer {
   final uploads = <String, List<int>>{};
   int lost = 0;
 
+  /// Ключи аккаунта и устройства по токенам; null — сервер о них не знает.
+  Map<String, dynamic>? keys;
+  String token = 'секрет';
+
   static Map<String, dynamic> msg(String id, String from, String body, int minute, {String? nonce}) => {
         'id': id, 'chat_id': 'c1', 'sender_id': from, 'body': body, 'nonce': nonce, 'read_by': 0, 'reactions': <dynamic>[],
         'created_at': DateTime.utc(2026, 1, 2, 10, minute).toIso8601String(),
@@ -48,12 +52,21 @@ class FakeServer {
         if (path == '/api/auth/login') {
           final ok = (jsonDecode(text) as Map)['password'] == 'верный-пароль';
           expectSync(r.headers['X-Session'], 'token');
-          return ok ? reply(200, {'id': 'u1', 'name': 'Кирилл', 'username': 'kirill', 'token': 'секрет'}) : reply(401, {'error': 'Неверный логин или пароль.'});
+          return ok ? reply(200, {'id': 'u1', 'name': 'Кирилл', 'username': 'kirill', 'token': token}) : reply(401, {'error': 'Неверный логин или пароль.'});
         }
-        if (r.headers['Authorization'] != 'Bearer секрет' || revoked) return reply(401, {'error': 'Войдите снова.'});
+        if (r.headers['Authorization'] != 'Bearer $token' || revoked) return reply(401, {'error': 'Войдите снова.'});
         if (path == '/api/events') {
           scheduleMicrotask(() => push({'type': 'connected'}));
           return http.StreamedResponse(events.stream, 200);
+        }
+        if (keys case final k? when path == '/api/me/keys' || path == '/api/me/devices') {
+          final devices = k['devices'] as List;
+          if (r.method == 'GET') return reply(200, {...k, 'devices': [for (final d in devices) {...d as Map, 'current': d['token'] == token}]});
+          final b = jsonDecode(text) as Map<String, dynamic>, first = path.endsWith('keys');
+          if (first == (k['master'] != null)) return reply(409, {'error': 'Ключи уже созданы.'});
+          if (first) k.addAll({'master': b['master'], 'backup': b['backup']});
+          devices.add({...(first ? b['device'] as Map : b), 'token': token});
+          return reply(201, {'ok': true});
         }
         if (path == '/api/chats') {
           return reply(200, [
