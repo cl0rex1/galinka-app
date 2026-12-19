@@ -216,6 +216,35 @@ void main() {
     await finish(t);
   });
 
+  testWidgets('долистали до края без сети — старое догружается, когда появляется связь', (t) async {
+    final server = await start(t, const SizedBox());
+    server.messages.setAll(0, [FakeServer.msg('h0', 'u2', 'Строка 0', 0)]);
+    server.messages.addAll([for (var n = 1; n < 90; n++) FakeServer.msg('h$n', 'u2', 'Строка $n', n)]);
+    await signIn(t);
+    await settle(t);
+    server.online = false;
+    server.events.addError(http.ClientException('обрыв'));
+    await settle(t, 3);
+    await t.pumpWidget(AppearanceHost(appearance: await Appearance.load(), builder: (_, p) => MaterialApp(home: ConversationScreen(chat: Live.i!.chats.single))));
+    final list = find.byType(AnimatedList);
+    for (var i = 0; i < 12; i++) {
+      await t.fling(list, const Offset(0, 600), 4000);
+      await settle(t, 15);
+    }
+    expect(find.textContaining('Строка 30', findRichText: true), findsOneWidget);
+    server.online = true;
+    for (var i = 0; i < 40 && Live.i!.offline; i++) {
+      await settle(t, 10);
+    }
+    await settle(t);
+    for (var i = 0; i < 8; i++) {
+      await t.fling(list, const Offset(0, 600), 4000);
+      await settle(t, 15);
+    }
+    expect(find.textContaining('Строка 0', findRichText: true), findsOneWidget);
+    await finish(t);
+  });
+
   testWidgets('без сети сообщение ждёт и уходит само один раз', (t) async {
     final server = await start(t, const SizedBox());
     await signIn(t);
