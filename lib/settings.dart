@@ -65,7 +65,9 @@ class SettingsScreen extends StatelessWidget {
             _Nav(Ic.logout, 'Выйти', red: true, onTap: () => _confirm(
                   context,
                   title: 'Выйти из Galinka?',
-                  text: 'Настройки останутся на телефоне. Войти можно будет снова с того же экрана.',
+                  text: Live.i?.unsent ?? false
+                      ? 'Есть неотправленные сообщения: при выходе они пропадут. Настройки останутся на телефоне.'
+                      : 'Настройки останутся на телефоне. Войти можно будет снова с того же экрана.',
                   action: 'Выйти',
                   onYes: () => _leave(context),
                 )),

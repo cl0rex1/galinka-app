@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show FileSystemException;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -13,13 +14,14 @@ import 'conversation.dart';
 import 'home.dart';
 import 'media.dart';
 import 'prefs.dart';
+import 'store.dart';
 import 'voice.dart';
 
 /// Настоящие чаты: вход, список и сообщения с сервера. [i] — null, пока человек не вошёл (или выбрал «Без входа»):
 /// тогда экраны показывают демо-данные.
-/// ponytail: всё в памяти; чаты без сети и очередь отправки после перезапуска — с локальной базой Drift.
+/// Известное хранится в базе на устройстве ([Store]): чаты открываются без сети, неотправленное переживает перезапуск.
 class Live extends ChangeNotifier {
-  Live._(this.me);
+  Live._(this.me, this._store);
 
   static Live? i;
 
@@ -31,6 +33,9 @@ class Live extends ChangeNotifier {
   static final _prefs = SharedPreferencesAsync();
 
   final Json me;
+
+  /// null — базы нет: веб или сбой диска. Тогда всё только в памяти.
+  final Store? _store;
   String get myId => me['id'] as String;
 
   /// Чаты в порядке сервера: закреплённые сверху, дальше по свежести. Архивные тоже здесь.
@@ -62,7 +67,8 @@ class Live extends ChangeNotifier {
       Api.token = token;
     }
     await _prefs.setString(_accountKey, jsonEncode(account));
-    _start(account);
+    i?._stop(); // прежняя база закрывается до того, как на её месте появится новая
+    _start(account, await Store.open(fresh: true));
   }
 
   /// Продолжить прошлый сеанс. Сети для этого не нужно: сервер проверит токен при первом запросе.
@@ -75,25 +81,107 @@ class Live extends ChangeNotifier {
         Api.token = await _secure.read(key: _tokenKey);
         if (Api.token == null) return false;
       }
-      _start(jsonDecode(account) as Json);
+      final store = await Store.open(), live = _start(jsonDecode(account) as Json, store);
+      if (store != null) await live._recall(store);
       return true;
     } catch (_) {
       return false; // хранилище недоступно — человек войдёт заново
     }
   }
 
-  static void _start(Json account) {
+  static Live _start(Json account, Store? store) {
     i?._stop();
-    final live = i = Live._(account);
+    final live = i = Live._(account, store);
     live._showMe(account);
     unawaited(live._listen());
+    return live;
   }
+
+  /// Прошлый сеанс из базы: список чатов и то, что не успело уйти.
+  Future<void> _recall(Store store) async {
+    if (store.chats case final rows?) {
+      for (final r in rows) {
+        // Кто был в сети тогда, неизвестно где сейчас.
+        if (r['peer'] case {'seen': 'online'}) (r['peer'] as Json)['seen'] = 'recently';
+      }
+      chats = [for (final r in rows) _chat(r)];
+      loaded = true;
+    }
+    for (final (:nonce, :chat, :data) in store.held) {
+      try {
+        final files = [
+          for (final (n, f) in (data['files'] as List).cast<Json>().indexed)
+            Outgoing(f['name'] as String, f['type'] as String, await store.file(nonce, n).readAsBytes(), asFile: f['asFile'] == true)
+              ..uploadId = f['uploadId'] as String?
+              ..kept = true,
+        ];
+        final reply = data['reply'] as Json?, at = DateTime.parse(data['at'] as String).toLocal(), wave = data['wave'] as List?, one = files.firstOrNull;
+        if (files.isNotEmpty) {
+          _files[nonce] = files;
+          progress[nonce] = ValueNotifier(0);
+        }
+        (outbox[chat] ??= []).add(Msg(
+          data['text'] as String,
+          clock(at),
+          at: at,
+          nonce: nonce,
+          state: data['failed'] == true ? Sent.failed : Sent.sending,
+          reply: reply == null ? null : Msg(reply['text'] as String, '', id: reply['id'] as String?, author: reply['author'] as String?),
+          wave: wave == null ? null : [for (final v in wave) (v as num).toDouble()],
+          seconds: data['seconds'] as int? ?? 0,
+          audio: wave == null ? null : store.file(nonce, 0).path,
+          photos: one == null || one.asFile || wave != null ? null : [for (final f in files) f.bytes],
+          file: one != null && one.asFile ? (name: one.name, size: formatSize(one.bytes.length)) : null,
+        ));
+      } on FileSystemException {
+        unawaited(store.release(nonce, (data['files'] as List).length)); // вложение пропало — отправлять нечего
+      }
+    }
+    store.sweep();
+    _flush(); // связь могла появиться, пока читали диск
+  }
+
+  /// Запомнить неотправленное. Сообщение с вложениями — только когда все они уже на диске.
+  void _keep(String chat, Msg m) {
+    final files = _files[m.nonce] ?? const <Outgoing>[];
+    if (files.any((f) => !f.kept)) return;
+    _store?.hold(m.nonce!, chat, {
+      'text': m.text,
+      'at': m.at!.toUtc().toIso8601String(),
+      'failed': m.state == Sent.failed,
+      if (m.reply case final r?) 'reply': {'id': r.id, 'text': r.preview, 'author': r.author},
+      if (m.wave != null) ...{'wave': m.wave, 'seconds': m.seconds},
+      'files': [for (final f in files) {'name': f.name, 'type': f.type, 'asFile': f.asFile, 'uploadId': f.uploadId}],
+    });
+  }
+
+  Future<void> _keepFiles(String chat, String nonce, List<Outgoing> files) async {
+    final store = _store;
+    if (store == null) return;
+    try {
+      for (final (n, f) in files.indexed) {
+        await store.file(nonce, n).writeAsBytes(f.bytes, flush: true);
+      }
+    } on FileSystemException {
+      return; // нет места: сообщение уйдёт, если приложение не закроют
+    }
+    final m = outbox[chat]?.where((x) => x.nonce == nonce).firstOrNull;
+    if (m == null) return store.release(nonce, files.length); // ушло или отменено раньше, чем записалось
+    for (final f in files) {
+      f.kept = true;
+    }
+    _keep(chat, m);
+  }
+
+  /// Есть ли то, что ещё не ушло: при выходе оно пропадёт.
+  bool get unsent => outbox.values.any((box) => box.isNotEmpty);
 
   static Future<void> signOut() async {
     final live = i;
     if (live == null) return;
     i = null;
     live._stop();
+    live._store?.wipe();
     // Сначала отзываем токен на сервере; без сети он просто истечёт через 30 дней.
     await Api.call('POST', '/auth/logout', body: const {}).then((_) {}, onError: (_) {});
     await _forget();
@@ -113,6 +201,7 @@ class Live extends ChangeNotifier {
     if (i != this) return;
     i = null;
     _stop();
+    _store?.wipe();
     unawaited(_forget());
     onExpired?.call();
   }
@@ -129,6 +218,7 @@ class Live extends ChangeNotifier {
       t.cancel();
     }
     _events.close();
+    _store?.close();
   }
 
   /// Карточка профиля в настройках читает имя, логин и «о себе» отсюда.
@@ -211,15 +301,72 @@ class Live extends ChangeNotifier {
         return;
       case 'connected':
         offline = false;
+        _fresh.clear();
         _flush();
         // Имя или фото могли сменить на другом устройстве.
         call('GET', '/me').then((a) => _updateMe(a as Json)).catchError((_) {});
       case 'message' when chat != null:
         _stopTyping(chat);
+        _store == null ? null : _learn(_store, chat, e['message'] as Json);
+      case 'read' when chat != null && e['userId'] != myId:
+        _store?.readTo(chat, e['lastMessageId'] as String? ?? '');
+      case 'refresh' when e['deletedId'] != null:
+        _store?.delete(e['deletedId'] as String);
     }
     _events.add(e);
     refresh();
   }
+
+  // ——— База ———
+
+  /// Чаты, чья переписка в базе доходит до последнего сообщения, — со времени последнего подключения.
+  final _fresh = <String>{};
+
+  /// Чаты, где пришло новое, а прежнее ещё не догнали: сохранить одно новое значило бы оставить дыру.
+  final _behind = <String>{};
+
+  void _learn(Store store, String chat, Json m) {
+    if (store.has(m['id'] as String)) {
+      store.put(chat, m);
+    } else if (!_fresh.contains(chat)) {
+      _behind.add(chat);
+    } else if ((m['created_at'] as String).compareTo(store.newest(chat)) >= 0) {
+      store.put(chat, m); // правка старого, чего в базе нет, туда и не попадает
+    }
+  }
+
+  bool _catching = false, _catchAgain = false;
+
+  /// Догнать чаты, где без нас появилось новое: их последняя страница ложится в базу, и чат откроется без сети.
+  Future<void> _catchUp() async {
+    final store = _store;
+    if (store == null) return;
+    _catchAgain = true;
+    if (_catching) return;
+    _catching = true;
+    try {
+      while (_catchAgain) {
+        _catchAgain = false;
+        // ponytail: 50 свежих чатов; остальные попадут в базу, когда их откроют.
+        for (final ChatPreview(:id!, :lastId) in chats.take(50)) {
+          if (_stopped || offline) return;
+          if (_behind.contains(id) || lastId != null && !store.has(lastId)) {
+            await history(id);
+          } else {
+            if (lastId == null) store.page(id, const [], more: false);
+            _fresh.add(id);
+          }
+        }
+      }
+    } on ApiError {
+      // Продолжим со следующим событием или подключением.
+    } finally {
+      _catching = false;
+    }
+  }
+
+  /// Переписка из базы — чтобы чат открылся сразу, не дожидаясь сервера.
+  List<Msg> saved(String chat) => [for (final m in _store?.messages(chat) ?? const <Json>[]) message(m)];
 
   void _stopTyping(String chat) {
     _typingOff.remove(chat)?.cancel();
@@ -260,9 +407,11 @@ class Live extends ChangeNotifier {
     final rows = await call('GET', '/chats') as List;
     if (_stopped) return;
     if (turn != _turn) return _newest; // уже спросили ещё раз: ждём тот ответ, он свежее
+    _store?.saveChats(rows);
     chats = [for (final r in rows) _chat(r as Json)];
     loaded = true;
     notifyListeners();
+    unawaited(_catchUp());
   }
 
   ChatPreview? byId(String? id) => chats.where((c) => c.id == id).firstOrNull;
@@ -372,10 +521,31 @@ class Live extends ChangeNotifier {
   }
 
   /// Страница истории, старые сверху. [before] — всё, что раньше этого сообщения; [through] — всё от него до конца.
+  /// Без связи — то, что есть в базе.
   Future<({List<Msg> msgs, bool more})> history(String chat, {String? before, String? through, String? q}) async {
-    final r = await call('GET', '/chats/$chat/messages', query: {'before': ?before, 'through': ?through, 'q': ?q});
-    if (r is Map) return (msgs: [for (final m in r['messages'] as List) message(m as Json)], more: r['hasOlder'] == true);
-    return (msgs: [for (final m in r as List) message(m as Json)], more: r.length >= 60);
+    ({List<Msg> msgs, bool more})? known() {
+      final rows = q != null ? _store?.search(q, chat: chat).reversed : _store?.messages(chat, before: before, through: through);
+      return rows == null || rows.isEmpty ? null : (msgs: [for (final m in rows) message(m)], more: q == null);
+    }
+
+    if (offline) {
+      if (known() case final k?) return k;
+    }
+    final last = before == null && q == null;
+    if (last) _behind.remove(chat);
+    final dynamic r;
+    try {
+      r = await call('GET', '/chats/$chat/messages', query: {'before': ?before, 'through': ?through, 'q': ?q});
+    } on ApiError catch (e) {
+      if (e.status == 0) {
+        if (known() case final k?) return k;
+      }
+      rethrow;
+    }
+    final rows = ((r is Map ? r['messages'] : r) as List).cast<Json>(), more = r is Map ? r['hasOlder'] == true : rows.length >= 60;
+    if (q == null && !_stopped) _store?.page(chat, rows, more: more, before: before);
+    if (last && !_behind.contains(chat)) _fresh.add(chat);
+    return (msgs: [for (final m in rows) message(m)], more: more);
   }
 
   /// Ещё не ушедшее, по чатам: переживает закрытие экрана чата.
@@ -397,6 +567,7 @@ class Live extends ChangeNotifier {
       progress[nonce] = ValueNotifier(0);
     }
     (outbox[chat] ??= []).add(m);
+    files.isEmpty ? _keep(chat, m) : unawaited(_keepFiles(chat, nonce, files));
     unawaited(_drain(chat, files: files.isNotEmpty));
     return m;
   }
@@ -405,14 +576,16 @@ class Live extends ChangeNotifier {
   void retry(String chat, Msg m) {
     final box = outbox[chat], i = box?.indexWhere((x) => x.nonce == m.nonce) ?? -1;
     if (i < 0) return;
-    box![i] = box[i].copyWith(state: Sent.sending);
+    _keep(chat, box![i] = box[i].copyWith(state: Sent.sending));
     _events.add({'type': 'sending', 'chatId': chat, 'nonce': m.nonce});
     unawaited(_drain(chat, files: _files.containsKey(m.nonce)));
   }
 
   void drop(String chat, Msg m) {
     outbox[chat]?.removeWhere((x) => x.nonce == m.nonce);
-    _files.remove(m.nonce);
+    final files = _files.remove(m.nonce);
+    progress.remove(m.nonce);
+    unawaited(_store?.release(m.nonce!, files?.length ?? 0));
   }
 
   /// Остановить загрузку и убрать сообщение.
@@ -451,6 +624,7 @@ class Live extends ChangeNotifier {
           if (f.uploadId == null) {
             final meta = f.type.startsWith('image/') && !f.asFile ? await photoMeta(f.bytes) : null;
             f.uploadId = (await call('POST', '/chats/$chat/uploads', body: {'name': f.name, 'type': f.type, 'size': size, ...?meta}) as Json)['id'] as String;
+            if (outbox[chat]?.where((x) => x.nonce == nonce).firstOrNull case final m?) _keep(chat, m); // после перезапуска загрузка продолжится
           } else {
             final had = await call('GET', '/uploads/${f.uploadId}') as Json;
             at = had['offset'] as int;
@@ -509,7 +683,7 @@ class Live extends ChangeNotifier {
           }
           final box = outbox[chat]!, i = box.indexWhere((x) => x.nonce == m.nonce);
           if (i < 0) continue; // отменили, пока шёл запрос
-          box[i] = box[i].copyWith(state: Sent.failed);
+          _keep(chat, box[i] = box[i].copyWith(state: Sent.failed));
           // Загруженное, но не отправленное сервер со временем убирает: повтор загрузит заново.
           if (e.status == 404) {
             for (final f in _files[m.nonce] ?? const <Outgoing>[]) {
@@ -555,9 +729,19 @@ class Live extends ChangeNotifier {
 
   Future<List<(ChatPreview, Msg)>> search(String q) async {
     if (q.length < 2) return const [];
-    final rows = await call('GET', '/search', query: {'q': q}) as List;
+    final List<Json> rows;
+    try {
+      rows = (await call('GET', '/search', query: {'q': q}) as List).cast();
+    } on ApiError catch (e) {
+      if (e.status != 0 || _store == null) rethrow;
+      // Без связи ищем по базе.
+      return [
+        for (final m in _store.search(q))
+          if (byId(m['chat_id'] as String) case final c?) (c, message(m).copyWith(time: shortTime(DateTime.parse(m['created_at'] as String)))),
+      ];
+    }
     return [
-      for (final r in rows.cast<Json>())
+      for (final r in rows)
         if (byId(r['chat_id'] as String) case final c?)
           (
             c,

@@ -920,6 +920,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (_live == null) {
       if (f != null) opened.then((_) => mounted ? _jumpTo(f) : null);
     } else {
+      // Известное из базы видно сразу, вместе с неотправленным; сервер потом добавит новое.
+      _msgs
+        ..addAll(_live.saved(widget.chat.id!))
+        ..addAll(_live.outbox[widget.chat.id] ?? const []);
+      _more = _msgs.any((m) => m.id != null);
       // Лента встаёт на место после въезда экрана: так он не дёргается.
       _load().then((_) => opened).then((_) => mounted && f != null ? _jumpTo(f) : null);
     }
