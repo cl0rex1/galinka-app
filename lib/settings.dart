@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -14,6 +15,7 @@ import 'guide.dart';
 import 'home.dart';
 import 'icons.dart';
 import 'intro.dart';
+import 'keys.dart';
 import 'live.dart';
 import 'media.dart';
 import 'prefs.dart';
@@ -39,10 +41,10 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final a = context.appearance, s = Prefs.i;
+    final a = context.appearance, s = Prefs.i, keys = Live.i?.keys;
     void go(Widget page) => Navigator.of(context).push(slideRoute(page));
     return ListenableBuilder(
-      listenable: s,
+      listenable: Listenable.merge([s, keys]),
       builder: (context, _) => _Page(
         title: 'Настройки',
         tab: tab,
@@ -57,6 +59,9 @@ class SettingsScreen extends StatelessWidget {
             _Nav(Ic.bell, 'Уведомления', value: s.get<bool>('n_private') || s.get<bool>('n_groups') ? 'Вкл.' : 'Выкл.', onTap: () => go(const _NotificationsPage())),
             _Nav(Ic.shield, 'Конфиденциальность', onTap: () => go(const _PrivacyPage())),
             _Nav(Ic.phone, 'Устройства', value: '1', onTap: () => go(const _DevicesPage())),
+            if (keys != null && keys.state != KeyState.unknown)
+              _Nav(Ic.lock, 'Код восстановления',
+                  value: keys.state == KeyState.locked ? 'Введите' : keys.saved ? null : 'Сохраните', onTap: () => go(RecoveryPage(keys))),
           ]),
           _Card([
             _Nav(Ic.info, 'О приложении', value: _version, onTap: () => go(const _AboutPage())),
@@ -65,7 +70,9 @@ class SettingsScreen extends StatelessWidget {
             _Nav(Ic.logout, 'Выйти', red: true, onTap: () => _confirm(
                   context,
                   title: 'Выйти из Galinka?',
-                  text: Live.i?.unsent ?? false
+                  text: keys?.state == KeyState.ready && !keys!.saved
+                      ? 'Код восстановления не сохранён. Без него зашифрованные чаты на этом аккаунте не открыть. Сохраните код и потом выходите.'
+                      : Live.i?.unsent ?? false
                       ? 'Есть неотправленные сообщения: при выходе они пропадут. Настройки останутся на телефоне.'
                       : 'Настройки останутся на телефоне. Войти можно будет снова с того же экрана.',
                   action: 'Выйти',
@@ -960,6 +967,138 @@ class _DevicesPage extends StatelessWidget {
       ]),
       const _Note('Здесь появятся другие телефоны и компьютеры, на которых вы войдёте в Galinka. Любой из них можно будет отключить.'),
     ]);
+  }
+}
+
+/// Код восстановления: показать и отметить сохранённым, а на новом устройстве — ввести.
+class RecoveryPage extends StatefulWidget {
+  const RecoveryPage(this.keys, {super.key});
+
+  final Keys keys;
+
+  @override
+  State<RecoveryPage> createState() => _RecoveryPageState();
+}
+
+class _RecoveryPageState extends State<RecoveryPage> {
+  final _typed = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  Future<void> _unlock() async {
+    if (_busy) return;
+    if (RecoveryCode.read(_typed.text) == null) {
+      return setState(() => _error = 'В коде опечатка или не хватает знаков. В нём 28 букв и цифр.');
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      if (!await widget.keys.unlock(_typed.text)) error = 'Этот код от другого аккаунта. Проверьте, тот ли код вы взяли.';
+    } on ApiError catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'Не получилось сохранить ключи на телефоне. Попробуйте ещё раз.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+    if (error == null) showToast(context, 'Код подошёл', icon: Ic.check);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: widget.keys,
+        builder: (context, _) => _Page(title: 'Код восстановления', children: widget.keys.code == null ? _enter(context) : _show(context, widget.keys.code!)),
+      );
+
+  List<Widget> _show(BuildContext context, String code) {
+    final p = context.pal, saved = widget.keys.saved;
+    return [
+      _Card([
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+          child: Semantics(
+            label: code.split('').join(' '),
+            excludeSemantics: true,
+            child: Wrap(alignment: WrapAlignment.center, spacing: 18, runSpacing: 8, children: [
+              for (final g in RecoveryCode.groups(code))
+                Text(g, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: 1.5, color: p.text, fontFeatures: const [FontFeature.tabularFigures()])),
+            ]),
+          ),
+        ),
+      ]),
+      const _Note('Код вернёт зашифрованные чаты, если вы потеряете телефон. Запишите его на бумаге или сохраните в менеджере паролей и никому не показывайте.'),
+      const _Note('Galinka не знает ваш код и не сможет его восстановить. Пока чаты ещё не шифруются, но код можно сохранить заранее.'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+        child: Column(children: [
+          if (!saved) ...[
+            Pill('Код сохранён', primary: true, onTap: () async {
+              await widget.keys.markSaved();
+              if (context.mounted) unawaited(Navigator.of(context).maybePop());
+            }),
+            const SizedBox(height: 8),
+          ],
+          Pill('Скопировать', onTap: () async {
+            await Clipboard.setData(ClipboardData(text: RecoveryCode.groups(code).join(' ')));
+            if (context.mounted) showToast(context, 'Скопировано', icon: Ic.copy);
+          }),
+        ]),
+      ),
+    ];
+  }
+
+  List<Widget> _enter(BuildContext context) {
+    final p = context.pal, under = UnderlineInputBorder(borderSide: BorderSide(color: p.line));
+    return [
+      const _Note('Код показан на устройстве, где вы вошли в Galinka раньше: «Настройки» → «Код восстановления». Или найдите место, куда вы его записали.'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Код', style: TextStyle(fontSize: 13, color: p.text2)),
+          TextField(
+            controller: _typed,
+            enabled: !_busy,
+            autocorrect: false,
+            enableSuggestions: false,
+            minLines: 1,
+            maxLines: 2,
+            textCapitalization: TextCapitalization.characters,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _unlock(),
+            style: TextStyle(fontSize: 20, letterSpacing: 1, color: p.text),
+            cursorColor: p.text,
+            decoration: InputDecoration(
+              isDense: true,
+              contentPadding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
+              hintText: '28 букв и цифр',
+              hintStyle: TextStyle(letterSpacing: 0, color: p.placeholder),
+              errorText: _error,
+              errorMaxLines: 3,
+              errorStyle: const TextStyle(fontSize: 13, height: 1.35, color: danger),
+              enabledBorder: under,
+              disabledBorder: under,
+              errorBorder: const UnderlineInputBorder(borderSide: BorderSide(color: danger)),
+              focusedErrorBorder: const UnderlineInputBorder(borderSide: BorderSide(color: danger)),
+              focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: p.text)),
+            ),
+          ),
+        ]),
+      ),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Pill(_busy ? 'Проверяем…' : 'Продолжить', primary: true, onTap: _unlock)),
+      const _Note('Нет кода под рукой? Обычные чаты работают и без него, ввести код можно позже.'),
+    ];
   }
 }
 

@@ -27,6 +27,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
     Store.home = Directory.systemTemp.createTempSync('galinka-store');
   });
   tearDown(() {
@@ -78,7 +79,6 @@ void main() {
 
   test('перезапуск без сети: чаты и переписка на месте, неотправленное уходит потом, выход всё стирает', () async {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
-    FlutterSecureStorage.setMockInitialValues({});
     final server = FakeServer();
     Api.server = 'http://galinka.test';
     Api.client = server.client;

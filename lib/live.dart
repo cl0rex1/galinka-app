@@ -12,6 +12,7 @@ import 'attach.dart';
 import 'contacts.dart';
 import 'conversation.dart';
 import 'home.dart';
+import 'keys.dart';
 import 'media.dart';
 import 'prefs.dart';
 import 'store.dart';
@@ -37,6 +38,9 @@ class Live extends ChangeNotifier {
   /// null — базы нет: веб или сбой диска. Тогда всё только в памяти.
   final Store? _store;
   String get myId => me['id'] as String;
+
+  /// Ключи шифрования. ponytail: в вебе их пока нет — там нужен неизвлекаемый ключ WebCrypto.
+  late final keys = Keys(myId, call);
 
   /// Чаты в порядке сервера: закреплённые сверху, дальше по свежести. Архивные тоже здесь.
   List<ChatPreview> chats = const [];
@@ -194,7 +198,10 @@ class Live extends ChangeNotifier {
     }
     unawaited(Media.clear()); // выход не ждёт диска
     await _prefs.remove(_accountKey).catchError((_) {});
-    if (!kIsWeb) await _secure.delete(key: _tokenKey).catchError((_) {});
+    if (kIsWeb) return;
+    for (final forget in [() => _secure.delete(key: _tokenKey), Keys.forget, Store.forgetKey]) {
+      await forget().catchError((_) {});
+    }
   }
 
   void _expired() {
@@ -218,6 +225,7 @@ class Live extends ChangeNotifier {
       t.cancel();
     }
     _events.close();
+    keys.dispose();
     _store?.close();
   }
 
@@ -303,6 +311,7 @@ class Live extends ChangeNotifier {
         offline = false;
         _fresh.clear();
         _flush();
+        if (!kIsWeb) keys.sync().catchError((_) {}); // не вышло — повторим при следующем подключении
         // Имя или фото могли сменить на другом устройстве.
         call('GET', '/me').then((a) => _updateMe(a as Json)).catchError((_) {});
       case 'message' when chat != null:
