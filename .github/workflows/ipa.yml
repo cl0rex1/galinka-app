@@ -1,8 +1,9 @@
-# Альфа-сборки для AltStore: «Galinka <версия> alpha <номер>» из dev.
+# Альфа-сборки для SideStore и AltStore: «Galinka <версия> alpha <номер>» из dev.
 # Выпускается вручную, когда правки набраны: Actions → iPhone alpha → Run workflow
 # (или `gh workflow run ipa.yml --ref dev`).
 # Версия берётся из pubspec.yaml и в репозитории не меняется; номер сборки — номер запуска.
-# Источник AltStore: https://github.com/cl0rex1/galinka-app/releases/latest/download/altstore.json
+# Для iPhone версия — 0.1.<номер сборки>: SideStore сравнивает только версию и не видит обновлений, если она та же.
+# Источник для SideStore и AltStore: https://github.com/cl0rex1/galinka-app/releases/latest/download/altstore.json
 name: iPhone alpha
 
 on:
@@ -32,8 +33,10 @@ jobs:
           version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
-          flutter build ios --release --no-codesign --build-number="$GITHUB_RUN_NUMBER" --dart-define=VERSION="$version" --dart-define=BUILD="$GITHUB_RUN_NUMBER"
-      # Без подписи: AltStore подписывает приложение Apple ID владельца при установке.
+          ios="${version%.*}.$GITHUB_RUN_NUMBER"
+          echo "IOS_VERSION=$ios" >> "$GITHUB_ENV"
+          flutter build ios --release --no-codesign --build-name="$ios" --build-number="$GITHUB_RUN_NUMBER" --dart-define=VERSION="$version" --dart-define=BUILD="$GITHUB_RUN_NUMBER"
+      # Без подписи: SideStore или AltStore подписывает приложение Apple ID владельца при установке.
       - name: Pack Galinka.ipa
         run: |
           mkdir -p out/Payload
@@ -55,14 +58,14 @@ jobs:
           import plistlib
           info = plistlib.load(open(plist, 'rb'))
           privacy = {k: v for k, v in info.items() if k.startswith('NS') and k.endswith('UsageDescription')}
-          version = {'version': e['VERSION'], 'buildVersion': e['BUILD'], 'date': e['DATE'], 'localizedDescription': e['NOTES'],
+          version = {'version': e['IOS_VERSION'], 'buildVersion': e['BUILD'], 'date': e['DATE'], 'localizedDescription': e['NOTES'],
                      'downloadURL': e['URL'], 'size': int(e['SIZE']), 'minOSVersion': '15.0'}
           app = {'name': 'Galinka', 'bundleIdentifier': 'me.quiby.galinka.messenger', 'developerName': 'cl0rex1',
                  'subtitle': 'Мессенджер, альфа', 'localizedDescription': 'Альфа-сборки Galinka из ветки dev.',
                  'iconURL': e['ICON'], 'tintColor': '#000000', 'versions': [version],
                  'appPermissions': {'entitlements': [], 'privacy': privacy},
                  # старые версии AltStore читают эти поля
-                 'version': e['VERSION'], 'versionDate': e['DATE'], 'versionDescription': e['NOTES'], 'downloadURL': e['URL'], 'size': int(e['SIZE'])}
+                 'version': e['IOS_VERSION'], 'versionDate': e['DATE'], 'versionDescription': e['NOTES'], 'downloadURL': e['URL'], 'size': int(e['SIZE'])}
           json.dump({'name': 'Galinka', 'identifier': 'me.quiby.galinka.source', 'apps': [app], 'news': []},
                     open('out/altstore.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
           EOF
@@ -74,4 +77,4 @@ jobs:
         run: |
           gh release create "$TAG" out/Galinka.ipa out/altstore.json --target "$GITHUB_SHA" --latest \
             --title "Galinka $VERSION alpha $BUILD" \
-            --notes "$(git log -1 --format=%s). Установка: добавь в AltStore источник https://github.com/$GITHUB_REPOSITORY/releases/latest/download/altstore.json"
+            --notes "$(git log -1 --format=%s). Установка: добавь в SideStore или AltStore источник https://github.com/$GITHUB_REPOSITORY/releases/latest/download/altstore.json"

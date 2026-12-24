@@ -7,14 +7,18 @@
 - `dev` — разработка.
 - `production` — выпущенная версия.
 
-## Альфа на iPhone через AltStore
+## Альфа на iPhone через SideStore или AltStore
 
 Правки копятся в `dev`, а альфа «Galinka <версия> alpha <номер>» выпускается одной обновой вручную: Actions → iPhone alpha → Run workflow. Сборки лежат в [релизах](https://github.com/cl0rex1/galinka-app/releases).
-В AltStore: «Обзор» → «Источники» → «+» и ссылка
+В SideStore или AltStore откройте источники, нажмите «+» и вставьте ссылку
 
     https://github.com/cl0rex1/galinka-app/releases/latest/download/altstore.json
 
-Дальше AltStore сам сообщает о новых альфах и обновляет приложение.
+В SideStore источник добавится и сам, если открыть в Safari на iPhone
+
+    sidestore://source?url=https://github.com/cl0rex1/galinka-app/releases/latest/download/altstore.json
+
+Дальше SideStore или AltStore сообщает о новых альфах и обновляет приложение. Для них версия — 0.1.<номер альфы>.
 
 ## Запуск
 
