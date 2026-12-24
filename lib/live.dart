@@ -206,6 +206,7 @@ class Live extends ChangeNotifier {
     i?._stop();
     final live = i = Live._(account, store);
     live._showMe(account);
+    Prefs.i.addListener(live._settingsChanged);
     unawaited(live._listen());
     return live;
   }
@@ -349,6 +350,8 @@ class Live extends ChangeNotifier {
   /// null — ждать нечего; иначе файлы можно стирать, когда закроется база групп.
   Future<void>? _stop() {
     _stopped = true;
+    Prefs.i.removeListener(_settingsChanged);
+    _telling?.cancel();
     // Отмена недооткрытого потока возвращает его ошибку сюда; она уже никому не нужна.
     _sub?.cancel().then((_) {}, onError: (_) {});
     _again?.cancel();
@@ -364,11 +367,97 @@ class Live extends ChangeNotifier {
 
   /// Карточка профиля в настройках читает имя, логин и «о себе» отсюда.
   void _showMe(Json a) {
+    // Сначала настройки с сервера: иначе запись имени сочла бы прежние здешние новыми и отправила их поверх.
+    if (a.containsKey('show_last_seen') && _telling == null) _takeSettings(a);
     Prefs.i
       ..set('me_name', a['name'] as String? ?? '')
       ..set('me_login', a['username'] as String? ?? '')
       ..set('me_about', a['bio'] as String? ?? Prefs.i.get<String>('me_about'));
   }
+
+  // ——— Настройки аккаунта: общие для всех устройств ———
+
+  Timer? _telling;
+  bool _taking = false;
+
+  void _takeSettings(Json a) {
+    final from = a['quiet_from'] as int?, to = a['quiet_to'] as int?;
+    _taking = true;
+    Prefs.i
+      ..set('p_last_seen', a['show_last_seen'] == false ? 'nobody' : 'all')
+      ..set('p_groups', a['group_invites'] == 'nobody' ? 'nobody' : 'all')
+      ..set('n_private', a['notify_direct'] != false)
+      ..set('n_groups', a['notify_groups'] != false)
+      ..set('n_preview', a['notify_preview'] as String? ?? 'full')
+      ..set('n_mention_from', a['mention_policy'] as String? ?? 'all')
+      ..set('n_quiet', from != null && to != null);
+    if (from != null && to != null) {
+      Prefs.i
+        ..set('n_quiet_from', from)
+        ..set('n_quiet_to', to);
+    }
+    _taking = false;
+  }
+
+  /// Чем настройки на экране отличаются от того, что знает сервер.
+  Json get _unsaid {
+    final s = Prefs.i, quiet = s.get<bool>('n_quiet');
+    final from = quiet ? s.get<int>('n_quiet_from') : null, to = quiet ? s.get<int>('n_quiet_to') : null;
+    return {
+      for (final MapEntry(:key, :value) in {
+        'show_last_seen': s.get<String>('p_last_seen') != 'nobody',
+        'group_invites': s.get<String>('p_groups') == 'nobody' ? 'nobody' : 'all',
+        'notify_direct': s.get<bool>('n_private'),
+        'notify_groups': s.get<bool>('n_groups'),
+        'notify_preview': s.get<String>('n_preview'),
+        'mention_policy': s.get<String>('n_mention_from'),
+      }.entries)
+        if (me[key] != value) key: value,
+      if (me['quiet_from'] != from || me['quiet_to'] != to) ...{
+        'quiet_hours': quiet ? {'from': from, 'to': to} : null,
+        if (quiet) 'time_zone': zoneName(DateTime.now().timeZoneOffset),
+      },
+    };
+  }
+
+  /// Тумблеры меняют [Prefs], а сюда приходит только итог: несколько нажатий подряд — один запрос.
+  void _settingsChanged() {
+    if (_taking || _stopped || !me.containsKey('show_last_seen') || _unsaid.isEmpty) return;
+    _telling?.cancel();
+    _telling = Timer(const Duration(milliseconds: 500), () async {
+      final timer = _telling, change = _unsaid;
+      String? refused;
+      Json? now;
+      try {
+        if (change.isNotEmpty) now = await call('PATCH', '/me/settings', body: change) as Json;
+      } on ApiError catch (e) {
+        refused = e.message;
+      }
+      if (_stopped) return;
+      if (now != null) me.addAll(now);
+      if (_telling != timer) return; // пока шёл запрос, переключили ещё что-то: оно уйдёт следом
+      _telling = null;
+      if (now != null) {
+        // Тем временем могли переключить ещё раз. А если сервер принял запрос, но оставил своё, — верим ему, а не просим снова.
+        if (jsonEncode(_unsaid) != jsonEncode(change)) _settingsChanged();
+        await _updateMe(now);
+      }
+      if (refused == null || _stopped) return;
+      _takeSettings(me); // на сервере осталось прежнее — так и показываем
+      _events.add({'type': 'settings', 'error': refused});
+    });
+  }
+
+  // ——— Устройства и пароль ———
+
+  /// Где выполнен вход; это устройство первым.
+  Future<List<Json>> sessions() async => (await call('GET', '/me/sessions') as List).cast();
+
+  /// Завершить один сеанс; null — все, кроме этого.
+  Future<void> endSession(String? id) => call('DELETE', id == null ? '/me/sessions' : '/me/sessions/$id');
+
+  /// Остальные устройства после этого выходят из аккаунта.
+  Future<void> changePassword(String current, String next) => call('POST', '/me/password', body: {'current': current, 'password': next});
 
   Future<void> saveMe(Json fields) async => _updateMe(await call('PATCH', '/me', body: fields) as Json);
 
@@ -459,6 +548,7 @@ class Live extends ChangeNotifier {
         offline = false;
         _fresh.clear();
         _flush();
+        _tellDrafts();
         if (!kIsWeb) keys.sync().catchError((_) {}); // не вышло — повторим при следующем подключении
         // Имя или фото могли сменить на другом устройстве.
         call('GET', '/me').then((a) => _updateMe(a as Json)).catchError((_) {});
@@ -597,9 +687,44 @@ class Live extends ChangeNotifier {
       lastId: last?['id'] as String?,
       owner: !group || c['owner_id'] == myId,
       pin: pin == null ? null : (id: pin['id'] as String, text: _preview(pin)),
+      ownerId: group ? c['owner_id'] as String? : null,
+      readAt: DateTime.tryParse(c['read_at'] as String? ?? '')?.toLocal(),
+      draft: _drafts[c['id']] ?? c['draft'] as String? ?? '',
     );
     return out.withStatus(_statusOf(out));
   }
+
+  // ——— Черновики ———
+
+  /// Черновики, которых сервер не знает: из зашифрованных чатов (туда они не уходят вовсе) и ещё не дошедшие.
+  late final _drafts = {for (final MapEntry(:key, :value) in (jsonDecode(_store?.note('drafts') ?? '{}') as Json).entries) key: value as String};
+
+  /// Чат зашифрован или вот-вот станет: открытый черновик серверу не показываем.
+  bool _private(String chat) => isSecure(chat) || _row(chat)?['encryptable'] == true;
+
+  Future<void> saveDraft(String chat, String text) async {
+    _drafts[chat] = text;
+    _store?.setNote('drafts', jsonEncode(_drafts));
+    chats = [for (final c in chats) c.id == chat ? c.withDraft(text) : c];
+    notifyListeners();
+    await _tellDraft(chat);
+  }
+
+  Future<void> _tellDraft(String chat) async {
+    final text = _drafts[chat];
+    if (text == null || _private(chat)) return;
+    try {
+      await call('PUT', '/chats/$chat/draft', body: {'draft': text.characters.take(4000).string});
+    } on ApiError catch (e) {
+      if (e.status == 0) return; // уйдёт, когда появится связь
+    }
+    if (_stopped || _drafts[chat] != text) return;
+    _row(chat)?['draft'] = text;
+    _drafts.remove(chat);
+    _store?.setNote('drafts', jsonEncode(_drafts));
+  }
+
+  void _tellDrafts() => [..._drafts.keys].forEach(_tellDraft);
 
   static Contact contactOf(Json u) => Contact(
         u['name'] as String,
@@ -674,21 +799,22 @@ class Live extends ChangeNotifier {
     return one.photos == null ? one : (photos: [for (final m in each) ...?m.photos], file: null, remote: one.remote, wave: null, seconds: 0);
   }
 
-  /// Вложения чата для профиля, новые сверху: `media`, `file` или `voice`.
-  /// ponytail: последние 60; листание по `cursor` — когда кому-то понадобится дальше. Зашифрованные — те, что уже есть на устройстве.
-  Future<List<Msg>> attachments(String chat, String type) async {
-    final secret = [
+  /// Вложения чата для профиля, новые сверху: `media`, `file` или `voice`. По 60 штук; [next] — откуда листать дальше, null — это всё.
+  /// Зашифрованные — те, что уже есть на устройстве: все сразу, в первой странице.
+  Future<({List<Msg> msgs, String? next})> attachments(String chat, String type, {String? before}) async {
+    final secret = before != null ? const <Json>[] : [
       for (final m in _store?.attached(chat) ?? const <Json>[])
         if (_media(m['file'] as Json) case final a when switch (type) { 'media' => a.photos, 'voice' => a.wave, _ => a.file } != null) m,
     ];
     final Json r;
     try {
-      r = await call('GET', '/chats/$chat/media', query: {'type': type}) as Json;
+      r = await call('GET', '/chats/$chat/media', query: {'type': type, 'before': ?before}) as Json;
     } on ApiError {
       if (secret.isEmpty) rethrow;
-      return _attached(secret);
+      return (msgs: _attached(secret), next: null);
     }
-    return _attached(_both((r['items'] as List).cast(), secret));
+    final items = (r['items'] as List).cast<Json>();
+    return (msgs: _attached(_both(items, secret)), next: r['more'] == true && items.isNotEmpty ? items.last['cursor'] as String? : null);
   }
 
   static List<Msg> _attached(List<Json> rows) {
@@ -698,9 +824,9 @@ class Live extends ChangeNotifier {
     ];
   }
 
-  /// Страница истории, старые сверху. [before] — всё, что раньше этого сообщения; [through] — всё от него до конца.
-  /// Без связи — то, что есть в базе.
-  Future<({List<Msg> msgs, bool more})> history(String chat, {String? before, String? through, String? q}) async {
+  /// Страница истории, старые сверху. [before] — всё, что раньше этого сообщения; [through] — всё от него до конца;
+  /// [since] — всё с этого времени. Без связи — то, что есть в базе.
+  Future<({List<Msg> msgs, bool more})> history(String chat, {String? before, String? through, DateTime? since, String? q}) async {
     ({List<Msg> msgs, bool more})? known() {
       final rows = q != null ? _store?.search(q, chat: chat).reversed : _store?.messages(chat, before: before, through: through);
       return rows == null || rows.isEmpty ? null : (msgs: [for (final m in rows) message(m)], more: q == null);
@@ -709,11 +835,11 @@ class Live extends ChangeNotifier {
     if (offline) {
       if (known() case final k?) return k;
     }
-    final last = before == null && q == null;
+    final last = before == null && q == null, from = since?.toUtc().toIso8601String();
     if (last) _behind.remove(chat);
     final dynamic r;
     try {
-      r = await call('GET', '/chats/$chat/messages', query: {'before': ?before, 'through': ?through, 'q': ?q});
+      r = await call('GET', '/chats/$chat/messages', query: {'before': ?before, 'through': ?through, 'since': ?from, 'q': ?q});
     } on ApiError catch (e) {
       if (e.status == 0) {
         if (known() case final k?) return k;
@@ -953,6 +1079,37 @@ class Live extends ChangeNotifier {
     await call('PATCH', '/chats/$chat/messages/${m.id}', body: {'body': text});
   }
 
+  /// Вернуть удалённое сервер может только открытым: содержание зашифрованного стирается с устройства сразу.
+  bool canRestore(Msg m) => _store?.secret(m.id!) == null;
+
+  /// [everyone] — у всех, иначе только у себя.
+  Future<void> delete(String chat, Msg m, {required bool everyone}) =>
+      call('DELETE', '/chats/$chat/messages/${m.id}', query: {'scope': everyone ? 'all' : 'me', if (canRestore(m)) 'undo': '1'});
+
+  /// Вернуть удалённое; на это у сервера минута.
+  Future<void> undelete(String chat, Msg m) => call('POST', '/chats/$chat/messages/${m.id}/restore', body: const {});
+
+  /// Кто прочитал и кто что поставил.
+  Future<({List<(Contact, DateTime)> readers, List<(String, List<Contact>)> reactions, List<(String, DateTime)> edits})> details(String chat, Msg m) async {
+    final path = '/chats/$chat/messages/${m.id}', open = canRestore(m);
+    final (r, e) = await (call('GET', '$path/details'), m.edited && open ? call('GET', '$path/edits') : Future<dynamic>.value()).wait;
+    return (
+      readers: [
+        for (final u in ((r as Json)['readers'] as List).cast<Json>())
+          if (u['id'] != myId) (contactOf(u), DateTime.parse(u['read_at'] as String).toLocal()),
+      ],
+      reactions: [
+        for (final x in (r['reactions'] as List).cast<Json>()) (x['emoji'] as String, [for (final u in x['users'] as List) contactOf(u as Json)]),
+      ],
+      edits: [
+        for (final x in ((e as Json?)?['edits'] as List? ?? const []).cast<Json>()) (x['previous_body'] as String, DateTime.parse(x['edited_at'] as String).toLocal()),
+      ],
+    );
+  }
+
+  /// Непрочитанные упоминания, старые первыми.
+  Future<List<String>> mentions(String chat) async => (await call('GET', '/chats/$chat/mentions') as List).cast();
+
   /// Поставить или снять свою реакцию; в Galinka она одна, поэтому прежняя снимается.
   Future<void> react(String chat, Msg m, String emoji) async {
     final mine = m.reactions.where((r) => r.mine);
@@ -1024,10 +1181,41 @@ class Live extends ChangeNotifier {
   Future<ChatPreview> group(String title, List<Contact> people) => _create({'kind': 'group', 'title': title, 'userIds': [for (final c in people) c.id]});
 
   Future<ChatPreview> _create(Json body) async {
-    final id = (await call('POST', '/chats', body: body) as Json)['id'] as String;
+    return _opened((await call('POST', '/chats', body: body) as Json)['id'] as String);
+  }
+
+  Future<ChatPreview> _opened(String id) async {
     if (byId(id) == null) await reload();
     return byId(id) ?? (throw const ApiError(0, 'Чат создан, но пока не открылся. Попробуйте ещё раз.'));
   }
+
+  // ——— Группа: состав и вид ———
+
+  /// Изменить группу и сразу показать новое.
+  Future<void> _group(Future<dynamic> Function() change) async {
+    await change();
+    await reload();
+  }
+
+  Future<void> rename(String chat, String title) => _group(() => call('PATCH', '/chats/$chat', body: {'title': title}));
+
+  Future<void> giveAway(String chat, Contact to) => _group(() => call('PATCH', '/chats/$chat', body: {'ownerId': to.id}));
+
+  /// Фото группы; null — убрать.
+  Future<void> setPhoto(String chat, Uint8List? photo) =>
+      _group(() => photo == null ? call('DELETE', '/chats/$chat/avatar') : _guard(() => Api.form('/chats/$chat/avatar', photo, 'avatar.png')));
+
+  Future<void> addMembers(String chat, List<Contact> people) =>
+      _group(() => call('POST', '/chats/$chat/members', body: {'userIds': [for (final c in people) c.id]}));
+
+  /// Убрать участника; себя — значит выйти. Последний вышедший владелец удаляет группу.
+  Future<void> removeMember(String chat, String user) => _group(() => call('DELETE', '/chats/$chat/members/$user'));
+
+  /// Ссылка, по которой в группу вступают сами. Прежние ссылки продолжают работать.
+  Future<String> invite(String chat) async => (await call('POST', '/chats/$chat/invite', body: const {}) as Json)['url'] as String;
+
+  /// Вступить по ссылке: её [inviteToken].
+  Future<ChatPreview> join(String token) async => _opened((await call('POST', '/join', body: {'token': token}) as Json)['id'] as String);
 
   /// Находки сервера и базы вместе, новые сверху.
   static List<Json> _both(List<Json> server, List<Json> local) =>
@@ -1080,6 +1268,9 @@ String dayLabel(DateTime utc) {
   };
 }
 
+/// «сегодня в 14:05», «12 декабря в 9:30».
+String whenText(DateTime utc) => '${dayLabel(utc).toLowerCase()} в ${clock(utc.toLocal())}';
+
 /// Время в списке чатов: сегодня — часы, вчера — «Вчера», на неделе — день, раньше — дата.
 String shortTime(DateTime utc) {
   final t = utc.toLocal(), d = _daysAgo(t);
@@ -1090,6 +1281,31 @@ String shortTime(DateTime utc) {
     < 7 => const ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'][t.weekday - 1],
     _ => '${two(t.day)}.${two(t.month)}.${two(t.year % 100)}',
   };
+}
+
+/// Часовой пояс телефона именем, которое понимает сервер: у «Etc» знак обратный, UTC+3 — это `Etc/GMT-3`.
+/// ponytail: получас у пояса отбрасывается, перевод часов не учтён; точное имя даст только система — отдельным пакетом.
+String zoneName(Duration offset) => offset.inHours == 0 ? 'Etc/GMT' : 'Etc/GMT${offset.inHours > 0 ? '-' : '+'}${offset.inHours.abs()}';
+
+/// Приглашение в группу из ссылки `…/app?join=…`; null — в тексте его нет.
+String? inviteToken(String text) => RegExp(r'[?&]join=([\w-]{20,100})').firstMatch(text)?[1];
+
+/// Что за устройство, по строке User-Agent: название и подпись под ним.
+({String name, String about, bool phone}) deviceOf(String agent) {
+  final os = switch (agent) {
+    _ when agent.contains(RegExp('iPhone|iPad|/iOS')) => 'iPhone',
+    _ when agent.contains(RegExp('Android|/android')) => 'Android',
+    _ when agent.contains(RegExp('Windows|/windows')) => 'Windows',
+    _ when agent.contains(RegExp('Mac OS|/macOS')) => 'Mac',
+    _ when agent.contains(RegExp('Linux|/linux')) => 'Linux',
+    _ => '',
+  };
+  final phone = os == 'iPhone' || os == 'Android';
+  if (agent.startsWith('Galinka/')) return (name: os.isEmpty ? 'Galinka' : 'Galinka для $os', about: 'Приложение', phone: phone);
+  // Порядок важен: почти все называют себя и Chrome, и Safari.
+  final browser = {'YaBrowser': 'Яндекс Браузер', 'Edg': 'Edge', 'OPR': 'Opera', 'Firefox': 'Firefox', 'Chrome': 'Chrome', 'CriOS': 'Chrome', 'Safari': 'Safari'}
+      .entries.where((b) => agent.contains(b.key)).firstOrNull?.value;
+  return (name: browser ?? 'Неизвестное устройство', about: os.isEmpty ? 'Браузер' : 'Браузер, $os', phone: phone);
 }
 
 /// «Был(а)…» по полю seen: online, recently, дата или ничего.

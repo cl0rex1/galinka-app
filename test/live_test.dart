@@ -16,7 +16,10 @@ import 'package:messenger/conversation.dart';
 import 'package:messenger/home.dart';
 import 'package:messenger/live.dart';
 import 'package:messenger/media.dart';
+import 'package:messenger/prefs.dart';
+import 'package:messenger/profile.dart';
 import 'package:messenger/search.dart';
+import 'package:messenger/settings.dart';
 import 'package:messenger/store.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -39,6 +42,13 @@ class FakeServer {
   /// Что сервер говорит о шифровании чата.
   bool encrypted = false;
 
+  /// Чем этот чат отличается от обычного личного.
+  Map<String, dynamic> chat = {};
+
+  /// Ответы, нужные одному тесту: `METHOD /путь` → (код, тело). Что пришло в запросах — в [asked].
+  final answers = <String, (int, Object?)>{};
+  final asked = <(String, Map<String, dynamic>)>[];
+
   static Map<String, dynamic> msg(String id, String from, String body, int minute, {String? nonce}) => {
         'id': id, 'chat_id': 'c1', 'sender_id': from, 'body': body, 'nonce': nonce, 'read_by': 0, 'reactions': <dynamic>[],
         'created_at': DateTime.utc(2026, 1, 2, 10, minute).toIso8601String(),
@@ -58,6 +68,9 @@ class FakeServer {
           return ok ? reply(200, {'id': 'u1', 'name': 'Кирилл', 'username': 'kirill', 'token': token}) : reply(401, {'error': 'Неверный логин или пароль.'});
         }
         if (r.headers['Authorization'] != 'Bearer $token' || revoked) return reply(401, {'error': 'Войдите снова.'});
+        final what = '${r.method} ${path.replaceFirst('/api', '')}';
+        if (r.method != 'GET' && text.startsWith('{')) asked.add((what, jsonDecode(text) as Map<String, dynamic>));
+        if (answers[what] case (final int status, final data)) return reply(status, data);
         if (path == '/api/events') {
           scheduleMicrotask(() => push({'type': 'connected'}));
           return http.StreamedResponse(events.stream, 200);
@@ -76,6 +89,7 @@ class FakeServer {
             {
               'id': 'c1', 'kind': 'direct', 'title': 'Маша', 'member_count': 2, 'unread': 1, 'created_at': '2026-01-01T00:00:00Z', 'encrypted': encrypted,
               'peer': {'id': 'u2', 'name': 'Маша', 'username': 'masha', 'seen': 'online'}, 'last_message': messages.last,
+              ...chat,
             },
           ]);
         }
@@ -157,7 +171,233 @@ Future<void> finish(WidgetTester t) async {
   await t.pump(const Duration(minutes: 2));
 }
 
+/// Экран поверх пустого: видно, закрылся ли он сам.
+Future<void> open(WidgetTester t, Widget screen) async {
+  await t.pumpWidget(AppearanceHost(appearance: await Appearance.load(), builder: (_, p) => const MaterialApp(home: Scaffold())));
+  t.state<NavigatorState>(find.byType(Navigator)).push(MaterialPageRoute<void>(builder: (_) => screen));
+  await settle(t);
+}
+
 void main() {
+  test('ссылки, упоминания, приглашения, пояс и устройство', () {
+    String links(String s) => [for (final p in textParts(s)) if (p.link != null) p.text].join(' ');
+    expect(links('Смотри https://a.ru/x, и (https://b.ru/y).'), 'https://a.ru/x https://b.ru/y');
+    expect(links('https://ru.wikipedia.org/wiki/Чай_(напиток)), дальше'), 'https://ru.wikipedia.org/wiki/Чай_(напиток)');
+    expect(links('http:// и просто a.ru'), '');
+    const text = 'Эй, @masha: https://a.ru/?q=1! Почта a@b';
+    expect(textParts(text).map((p) => p.text).join(), text); // ни одна буква не пропала
+    expect([for (final p in textParts(text)) if (p.mention) p.text].first, '@masha');
+    expect(inviteToken('https://g.ru/app?join=abcdefghij0123456789_-'), 'abcdefghij0123456789_-');
+    expect(inviteToken('https://g.ru/app?join=short'), isNull);
+    expect(zoneName(const Duration(hours: 3)), 'Etc/GMT-3');
+    expect(zoneName(const Duration(hours: -5)), 'Etc/GMT+5');
+    expect(zoneName(Duration.zero), 'Etc/GMT');
+    final edge = deviceOf('Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/150 Safari/537.36 Edg/150');
+    expect((edge.name, edge.about, edge.phone), ('Edge', 'Браузер, Windows', false));
+    expect(deviceOf('').name, 'Неизвестное устройство');
+  });
+
+  testWidgets('настройки аккаунта: несколько нажатий — один запрос, отказ возвращает прежнее', (t) async {
+    final server = await start(t, const SizedBox());
+    server.answers['GET /me'] = (200, {'id': 'u1', 'name': 'Кирилл', 'show_last_seen': true, 'group_invites': 'nobody', 'notify_direct': true, 'notify_groups': true, 'notify_preview': 'full', 'mention_policy': 'all', 'quiet_from': null, 'quiet_to': null});
+    await signIn(t);
+    await settle(t);
+    expect(server.log, isNot(contains('PATCH /api/me/settings'))); // прежние здешние значения поверх серверных не ушли
+    expect(Prefs.i.get<String>('p_groups'), 'nobody'); // с сервера
+    server.answers['PATCH /me/settings'] = (200, {'show_last_seen': false, 'notify_groups': false});
+    Prefs.i
+      ..set('p_last_seen', 'nobody')
+      ..set('n_groups', false);
+    await settle(t);
+    expect(server.asked.where((a) => a.$1 == 'PATCH /me/settings').single.$2, {'show_last_seen': false, 'notify_groups': false});
+
+    final refused = <String>[];
+    final sub = Live.i!.events.where((e) => e['type'] == 'settings').listen((e) => refused.add(e['error'] as String));
+    server.answers['PATCH /me/settings'] = (400, {'error': 'Нельзя.'});
+    Prefs.i.set('n_private', false);
+    await settle(t);
+    expect(refused, ['Нельзя.']);
+    expect(Prefs.i.get<bool>('n_private'), isTrue);
+    sub.cancel();
+    await finish(t);
+  });
+
+  testWidgets('устройства: чужой сеанс видно и можно завершить', (t) async {
+    final server = await start(t, const SizedBox());
+    await signIn(t);
+    Map<String, dynamic> session(String id, String agent, bool current) => {'id': id, 'user_agent': agent, 'current': current, 'created_at': '2026-01-01T00:00:00Z', 'last_seen_at': '2026-01-02T00:00:00Z'};
+    server.answers['GET /me/sessions'] = (200, [session('s1', 'Galinka/1', true), session('s2', 'Mozilla/5.0 (Windows NT 10.0) Firefox/150', false)]);
+    await open(t, const SettingsScreen());
+    await t.tap(find.text('Устройства'));
+    await settle(t);
+    expect(find.text('Firefox'), findsOneWidget);
+    server.answers['GET /me/sessions'] = (200, [session('s1', 'Galinka/1', true)]);
+    await t.tap(find.byTooltip('Завершить сеанс: Firefox'));
+    await settle(t);
+    await t.tap(find.text('Завершить'));
+    await settle(t);
+    expect(server.log, contains('DELETE /api/me/sessions/s2'));
+    expect(find.text('Firefox'), findsNothing);
+    await finish(t);
+  });
+
+  testWidgets('смена пароля: короткий не уходит, отказ сервера виден, успех закрывает экран', (t) async {
+    final server = await start(t, const SizedBox());
+    await signIn(t);
+    await open(t, const SettingsScreen());
+    await t.tap(find.text('Конфиденциальность'));
+    await settle(t);
+    await t.tap(find.text('Сменить пароль'));
+    await settle(t);
+    Future<void> save(String next) async {
+      await t.enterText(find.byType(TextField).first, 'прежний-пароль');
+      await t.enterText(find.byType(TextField).last, next);
+      await t.tap(find.text('Сменить пароль').last);
+      await settle(t);
+    }
+
+    await save('короткий');
+    expect(find.text('Новый пароль короче 10 знаков'), findsOneWidget);
+    expect(server.log, isNot(contains('POST /api/me/password')));
+    server.answers['POST /me/password'] = (403, {'error': 'Текущий пароль не подошёл.'});
+    await save('новый-длинный-пароль');
+    expect(find.text('Текущий пароль не подошёл.'), findsOneWidget);
+    server.answers.remove('POST /me/password');
+    await save('новый-длинный-пароль');
+    expect(find.text('Пароль изменён'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await finish(t);
+  });
+
+  testWidgets('вложения в профиле догружаются при прокрутке', (t) async {
+    final server = await start(t, const SizedBox());
+    await signIn(t);
+    Map<String, dynamic> file(int n) => {
+          ...FakeServer.msg('f$n', 'u2', '', 1), 'cursor': 'c$n',
+          'file': {'id': 'x$n', 'name': 'Файл $n.pdf', 'size': 10, 'mime': 'application/pdf'},
+        };
+    server.answers['GET /chats/c1/media'] = (200, {'items': [for (var n = 0; n < 60; n++) file(n)], 'more': true});
+    await open(t, ProfileScreen(chat: Live.i!.chats.single, messages: const []));
+    await t.tap(find.text('Файлы'));
+    await settle(t);
+    server.answers['GET /chats/c1/media'] = (200, {'items': [file(60)], 'more': false});
+    await t.scrollUntilVisible(find.text('Файл 60.pdf'), 600, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Файл 60.pdf'), findsOneWidget);
+    await finish(t);
+  });
+
+  testWidgets('непрочитанное: черта над первым новым, прочитано только то, что на экране', (t) async {
+    final server = await start(t, const SizedBox());
+    server.messages.setAll(0, [FakeServer.msg('h0', 'u2', 'Строка 0', 0)]);
+    server.messages.addAll([for (var n = 1; n < 58; n++) FakeServer.msg('h$n', 'u2', 'Строка $n', n)]);
+    server.chat = {'read_at': DateTime.utc(2026, 1, 2, 10, 9).toIso8601String(), 'unread': 48};
+    await signIn(t);
+    await open(t, ConversationScreen(chat: Live.i!.chats.single));
+    await settle(t);
+    expect(find.text('Новые сообщения'), findsOneWidget);
+    expect(find.textContaining('Строка 10', findRichText: true), findsOneWidget);
+    String read() => server.asked.lastWhere((a) => a.$1 == 'POST /chats/c1/read').$2['lastMessageId'] as String;
+    expect(read(), isNot('h57'));
+    await t.tap(find.byTooltip('К последним сообщениям'));
+    await settle(t);
+    expect(find.textContaining('Строка 57', findRichText: true), findsOneWidget);
+    expect(read(), 'h57');
+    await finish(t);
+  });
+
+  testWidgets('удаление: у всех или у себя, «Вернуть» возвращает', (t) async {
+    final server = await start(t, const SizedBox());
+    server.messages.add(FakeServer.msg('m2', 'u1', 'Моё', 2));
+    await signIn(t);
+    await open(t, ConversationScreen(chat: Live.i!.chats.single));
+    Future<void> delete(String text) async {
+      await t.longPress(find.textContaining(text, findRichText: true).first);
+      await settle(t);
+      await t.tap(find.text('Удалить'));
+      await settle(t);
+    }
+
+    await delete('Привет');
+    expect(find.text('Удалить у всех'), findsNothing); // чужое — только у себя
+    await t.tapAt(const Offset(20, 20));
+    await settle(t);
+    await delete('Моё');
+    await t.tap(find.text('Удалить у всех'));
+    await settle(t, 10);
+    expect(server.log, contains('DELETE /api/chats/c1/messages/m2'));
+    expect(find.textContaining('Моё', findRichText: true), findsNothing);
+    await t.tap(find.text('Вернуть'));
+    await settle(t, 5);
+    expect(server.log, contains('POST /api/chats/c1/messages/m2/restore'));
+    server.push({'type': 'message', 'chatId': 'c1', 'message': server.messages.last});
+    await settle(t);
+    expect(find.textContaining('Моё', findRichText: true), findsOneWidget);
+    await finish(t);
+  });
+
+  testWidgets('черновик: уходит на сервер после паузы, из зашифрованного чата — никогда', (t) async {
+    final server = await start(t, const SizedBox());
+    await signIn(t);
+    Iterable<Object?> told() => [for (final a in server.asked) if (a.$1 == 'PUT /chats/c1/draft') a.$2['draft']];
+    await open(t, ConversationScreen(chat: Live.i!.chats.single));
+    await t.enterText(find.byType(TextField), 'Не дописал');
+    await settle(t);
+    expect(told(), ['Не дописал']);
+    expect(Live.i!.chats.single.draft, 'Не дописал');
+    server.push({'type': 'draft', 'chatId': 'c1', 'draft': 'С телефона'});
+    await settle(t);
+    expect(find.text('С телефона'), findsOneWidget);
+
+    await t.enterText(find.byType(TextField), '');
+    await settle(t);
+    server
+      ..encrypted = true
+      ..keys = {'master': 'чужой', 'backup': '', 'devices': <dynamic>[]};
+    await Live.i!.reload();
+    await settle(t);
+    final before = told().length;
+    await Live.i!.saveDraft('c1', 'тайна');
+    await settle(t);
+    expect(told(), hasLength(before));
+    expect(Live.i!.chats.single.draft, 'тайна'); // на устройстве он есть
+    await finish(t);
+  });
+
+  testWidgets('вышли из группы — закрываются профиль и чат, но не то, что под ними', (t) async {
+    final server = await start(t, const SizedBox());
+    server.chat = {'kind': 'group', 'title': 'Дача', 'owner_id': 'u2', 'peer': null, 'member_count': 2};
+    server.answers['GET /chats/c1/members'] = (200, [{'id': 'u1', 'name': 'Кирилл'}, {'id': 'u2', 'name': 'Маша'}]);
+    await signIn(t);
+    await open(t, ConversationScreen(chat: Live.i!.chats.single));
+    await t.tap(find.bySemanticsLabel('Профиль').last);
+    await settle(t);
+    await t.ensureVisible(find.text('Покинуть группу'));
+    await t.tap(find.text('Покинуть группу'));
+    await settle(t);
+    await t.tap(find.text('Покинуть'));
+    server.push({'type': 'refresh', 'chatId': 'c1', 'removedUserId': 'u1'}); // событие обгоняет ответ
+    await settle(t);
+    expect(server.log, contains('DELETE /api/chats/c1/members/u1'));
+    expect(find.byType(ConversationScreen), findsNothing);
+    expect(t.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
+    expect(find.byType(Scaffold), findsOneWidget);
+    await finish(t);
+  });
+
+  testWidgets('убрали из группы — её чат закрывается', (t) async {
+    final server = await start(t, const SizedBox());
+    server.chat = {'kind': 'group', 'title': 'Дача', 'owner_id': 'u2', 'peer': null, 'member_count': 2};
+    await signIn(t);
+    await open(t, ConversationScreen(chat: Live.i!.chats.single));
+    server.push({'type': 'refresh', 'chatId': 'c1', 'removedUserId': 'u2'});
+    await settle(t);
+    expect(find.byType(ConversationScreen), findsOneWidget); // ушёл кто-то другой
+    server.push({'type': 'refresh', 'chatId': 'c1', 'removedUserId': 'u1'});
+    await settle(t);
+    expect(find.byType(ConversationScreen), findsNothing);
+    await finish(t);
+  });
+
   testWidgets('вход: отказ сервера виден, верный пароль открывает чаты с сервера', (t) async {
     final server = await start(t, const AuthScreen(register: false));
     await t.enterText(find.byType(TextField), 'Kirill');

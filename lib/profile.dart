@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
+import 'api.dart';
 import 'appearance.dart';
 import 'attach.dart';
 import 'contacts.dart';
@@ -19,7 +21,10 @@ import 'widgets.dart';
 
 /// Профиль собеседника или группы: аватар перелетает из шапки чата, ниже — действия, сведения и вложения из переписки.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.chat, required this.messages});
+  const ProfileScreen({super.key, required this.chat, required this.messages, this.inside = true});
+
+  /// Открыт из этого же чата; иначе (из группы, по аватарке) «Чат» открывает переписку с человеком.
+  final bool inside;
 
   final ChatPreview chat;
   final List<Msg> messages;
@@ -33,8 +38,15 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late bool _muted = widget.chat.muted;
+  late bool _muted = _chat.muted;
   int _tab = 0;
+
+  /// Свежий чат из списка: название, фото и состав могли смениться. У человека из группы — личный чат с ним, если он есть.
+  ChatPreview get _chat {
+    final live = Live.i, c = widget.chat;
+    if (live == null) return c;
+    return live.byId(c.id) ?? live.chats.where((x) => x.person != null && x.person == c.person).firstOrNull ?? c;
+  }
 
   /// Участники группы с сервера; у демо — из контактов.
   List<Contact>? _members;
@@ -43,10 +55,104 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _open(0);
-    final live = Live.i, c = widget.chat;
-    if (live != null && c.group && c.id != null) {
-      live.members(c.id!).then((m) => mounted ? setState(() => _members = m) : null, onError: (_) {});
+    _meet();
+    _live?.addListener(_refresh);
+    _scroll.addListener(() => _scroll.position.extentAfter < 400 ? _openMore() : null);
+  }
+
+  void _meet() {
+    if (_live case final live? when _chat.group) {
+      _count = _chat.members;
+      live.members(_chat.id!).then((m) => mounted ? setState(() => _members = m) : null, onError: (_) {});
     }
+  }
+
+  int _count = 0;
+
+  void _refresh() {
+    if (_chat.group && _chat.members != _count) _meet();
+    setState(() {});
+  }
+
+  // ——— Группа ———
+
+  bool _busy = false;
+
+  /// Изменить группу; отказ сервера — уведомлением. false — не вышло.
+  Future<bool> _change(Future<void> Function(Live live, String chat) ask, {String? done}) async {
+    if (_busy) return false;
+    _busy = true;
+    try {
+      await ask(_live!, _chat.id!);
+      if (mounted && done != null) showToast(context, done, icon: Ic.check);
+      return true;
+    } on ApiError catch (e) {
+      if (mounted) showToast(context, e.message, icon: Ic.info);
+    } catch (_) {
+      if (mounted) showToast(context, 'Это фото не открылось. Выберите другое', icon: Ic.info);
+    } finally {
+      _busy = false;
+    }
+    return false;
+  }
+
+  Future<void> _rename() async {
+    final title = await askText(context, 'Название группы', text: _chat.name, action: 'Сохранить');
+    if (title != null && title != _chat.name) await _change((l, c) => l.rename(c, title));
+  }
+
+  Future<void> _photo() async {
+    final pick = await pickAvatar(context, has: _chat.avatar != null);
+    if (pick != null) await _change((l, c) async => l.setPhoto(c, await pick()));
+  }
+
+  Future<void> _invite() => _change((l, c) async => Clipboard.setData(ClipboardData(text: await l.invite(c))), done: 'Ссылка скопирована, действует неделю');
+
+  Future<void> _add() async {
+    final who = await pickPeople(context, except: _members ?? const []);
+    if (who != null && who.isNotEmpty) await _change((l, c) => l.addMembers(c, who), done: who.length == 1 ? '${who.single.name} теперь в группе' : 'Добавлено: ${who.length}');
+  }
+
+  Future<void> _memberMenu(Contact m) async {
+    final pick = await choose(context, m.name, const [('chat', 'Написать'), ('owner', 'Сделать владельцем'), ('out', 'Убрать из группы')], red: 'out');
+    if (!mounted) return;
+    switch (pick) {
+      case 'chat':
+        openChat(context, m.chat);
+      case 'owner':
+        await confirm(context,
+            title: 'Передать группу?', text: 'Владельцем станет ${m.name}. Вернуть группу себе сможет только новый владелец.', action: 'Передать', onYes: () => _change((l, c) => l.giveAway(c, m)));
+      case 'out':
+        await confirm(context, title: 'Убрать из группы?', text: '${m.name} больше не увидит новых сообщений. Прежние ссылки-приглашения перестанут работать.', action: 'Убрать', onYes: () => _change((l, c) => l.removeMember(c, m.id!)));
+    }
+  }
+
+  /// Выйти. Владелец сначала выбирает, кому оставить группу; если он в ней один — группа удаляется.
+  Future<void> _leave() async {
+    final c = _chat, others = _members;
+    if (others == null) return showToast(context, 'Состав группы ещё не загрузился', icon: Ic.info);
+    Contact? heir;
+    if (c.owner && others.isNotEmpty) {
+      heir = await choose(context, 'Кому оставить группу?', [for (final m in others) (m, m.name)]);
+      if (heir == null || !mounted) return;
+    }
+    final last = c.owner && others.isEmpty;
+    await confirm(
+      context,
+      title: last ? 'Удалить группу?' : 'Покинуть группу?',
+      text: last
+          ? 'Кроме вас, в ней никого нет: сообщения и файлы удалятся навсегда.'
+          : '${heir == null ? '' : 'Владельцем станет ${heir.name}. '}Переписка пропадёт из вашего списка, вернуться можно только по приглашению.',
+      action: last ? 'Удалить' : 'Покинуть',
+      onYes: () async {
+        final ok = await _change((l, id) async {
+          if (heir != null) await l.giveAway(id, heir);
+          await l.removeMember(id, l.myId);
+        });
+        // Событие о выходе могло прийти раньше ответа и уже закрыть и профиль, и чат.
+        if (ok && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) Navigator.of(context).pop('left');
+      },
+    );
   }
 
   /// Прокрутка ведёт шапку: аватар уменьшается и гаснет, имя переезжает в верхнюю строку.
@@ -54,6 +160,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    _live?.removeListener(_refresh);
     _scroll.dispose();
     super.dispose();
   }
@@ -62,23 +169,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late List<Object> _photos = [for (final m in widget.messages) ...?m.photos];
 
   /// Вложения с сервера по вкладкам; null — ещё грузятся. У демо — из переписки.
-  late final _live = widget.chat.id == null ? null : Live.i;
+  late final _live = _chat.id == null ? null : Live.i;
   final _media = <int, List<Msg>>{};
+
+  /// Откуда листать вкладку дальше; нет — показано всё.
+  final _next = <int, String>{};
+  bool _paging = false;
+
+  Future<void> _openMore() async {
+    final tab = _tab, before = _next[tab];
+    if (before == null || _paging) return;
+    _paging = true;
+    try {
+      final got = await _live!.attachments(_chat.id!, _kinds[tab], before: before);
+      if (!mounted) return;
+      setState(() {
+        _media[tab] = [..._media[tab]!, ...got.msgs];
+        got.next == null ? _next.remove(tab) : _next[tab] = got.next!;
+        if (tab == 0) _photos = [for (final m in _media[0]!) ...?m.photos];
+      });
+    } on ApiError {
+      // Прокрутка попробует ещё раз.
+    } finally {
+      _paging = false;
+    }
+  }
+
+  static const _kinds = ['media', 'file', 'voice'];
 
   Future<void> _open(int tab) async {
     final live = _live;
     if (live == null || _media.containsKey(tab)) return;
-    final got = await live.attachments(widget.chat.id!, const ['media', 'file', 'voice'][tab]).catchError((_) => const <Msg>[]);
+    final got = await live.attachments(_chat.id!, _kinds[tab]).catchError((_) => (msgs: const <Msg>[], next: null));
     if (!mounted) return;
     setState(() {
-      _media[tab] = got;
-      if (tab == 0) _photos = [for (final m in got) ...?m.photos];
+      _media[tab] = got.msgs;
+      if (got.next case final next?) _next[tab] = next;
+      if (tab == 0) _photos = [for (final m in got.msgs) ...?m.photos];
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal, c = widget.chat;
+    final p = context.pal, c = _chat, mine = _live != null && c.group && c.owner;
     final photos = _photos;
     List<Msg> of(int tab) => _live == null ? widget.messages : _media[tab] ?? const [];
     final files = [for (final m in of(1)) if (m.file != null) m];
@@ -208,7 +341,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   }),
                 ),
                 // Material — чтобы буквы в полёте не теряли стиль текста (жёлтое подчёркивание Flutter).
-                child: Material(type: MaterialType.transparency, child: Avatar(c.initials, photo: c.avatar, size: ProfileScreen._avatar, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
+                child: Semantics(
+                  button: mine,
+                  label: mine ? 'Сменить фото группы' : null,
+                  child: GestureDetector(
+                    onTap: mine ? _photo : null,
+                    child: Material(type: MaterialType.transparency, child: Avatar(c.initials, photo: c.avatar, size: ProfileScreen._avatar, online: c.online, plus: c.plus, icon: c.saved ? Ic.bookmark : null)),
+                  ),
+                ),
               ),
             ),
           ),
@@ -225,16 +365,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
-              action(Ic.chats, 'Чат', () => Navigator.of(context).maybePop()),
-              action(_muted ? Ic.mute : Ic.sound, _muted ? 'Без звука' : 'Звук', () {
+              action(Ic.chats, 'Чат', () => widget.inside ? Navigator.of(context).maybePop() : openChat(context, c)),
+              // Пока переписки нет, глушить и искать нечего.
+              if (widget.inside || c.id != null) action(_muted ? Ic.mute : Ic.sound, _muted ? 'Без звука' : 'Звук', () {
                 Haptic.selectionClick();
                 setState(() => _muted = !_muted);
                 if (c.id != null) Live.i?.prefs(c, muted: _muted).catchError((_) => mounted ? setState(() => _muted = !_muted) : null);
               }, on: _muted),
               // Поиск идёт в переписке: профиль закрывается и отдаёт ей команду.
-              action(Ic.search, 'Поиск', () => Navigator.of(context).pop('search')),
+              if (widget.inside) action(Ic.search, 'Поиск', () => Navigator.of(context).pop('search')),
             ]),
           ),
+          if (mine)
+            card([
+              _Do(Ic.pen, 'Изменить название', onTap: _rename),
+              _Do(Ic.image, c.avatar == null ? 'Поставить фото' : 'Сменить фото', onTap: _photo),
+              _Do(Ic.link, 'Скопировать ссылку-приглашение', onTap: _invite),
+            ]),
           if (c.group)
             card([
               if (!live) ...[
@@ -245,8 +392,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text('Участники', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text2)),
               ),
+              if (mine) _Do(Ic.invite, 'Добавить участников', onTap: _add),
+              if (_live case final l? when _members != null)
+                ContactRow(Contact('Вы', id: l.myId, online: true, avatar: l.me['avatar'] as String?), onCard: true, onTap: null, note: c.owner ? 'владелец' : null),
               for (final m in members)
-                ContactRow(m, onCard: true, onTap: () => openChat(context, m.chat)),
+                ContactRow(
+                  m,
+                  onCard: true,
+                  onTap: () => openChat(context, m.chat),
+                  note: m.id != null && m.id == c.ownerId ? 'владелец' : null,
+                  trailing: mine ? TapIcon(tooltip: 'Действия: ${m.name}', onPressed: () => _memberMenu(m), icon: Icon24(Ic.more, size: 20, color: p.text2)) : null,
+                ),
               if (c.members - 1 > members.length && (!live || _members != null))
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
@@ -265,6 +421,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Divider(height: 1, color: p.line),
               info('о себе', 'Люблю закаты и калину'),
             ]),
+          if (_live != null && c.group) card([_Do(Ic.logout, c.owner && c.members == 1 ? 'Удалить группу' : 'Покинуть группу', red: true, onTap: _leave)]),
+          if (widget.inside || c.id != null) ...[
           const SizedBox(height: 20),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -276,6 +434,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 12),
           // Вкладка меняется сразу, как разделы в нижнем меню: едет только бегунок переключателя.
           KeyedSubtree(key: ValueKey(_tab), child: media),
+          ],
         ]),
         // Верхняя строка: «Назад» всегда, имя проявляется, когда большое ушло под неё.
         AnimatedBuilder(
@@ -323,6 +482,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
           },
         ),
         ]),
+      ),
+    );
+  }
+}
+
+/// Действие строкой на карточке профиля.
+class _Do extends StatelessWidget {
+  const _Do(this.icon, this.label, {required this.onTap, this.red = false});
+
+  final String icon, label;
+  final VoidCallback onTap;
+  final bool red;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, color = red ? danger : p.text;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        highlightColor: p.text.withValues(alpha: .07),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(children: [
+            Icon24(icon, size: 22, color: red ? danger : p.text2),
+            const SizedBox(width: 14),
+            Expanded(child: Text(label, style: TextStyle(fontSize: 15, color: color))),
+          ]),
+        ),
       ),
     );
   }

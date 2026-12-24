@@ -48,6 +48,9 @@ abstract final class Ic {
   static const bell = 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15ZM10 20.5a2.2 2.2 0 0 0 4 0';
   static const shield = 'M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6Z';
   static const phone = 'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3ZM11 18h2';
+  static const screen = 'M3.5 5h17v11h-17ZM12 16v4M8.5 20h7';
+  static const link = 'M10 14a4 4 0 0 0 6 .4l2.6-2.6a4 4 0 0 0-5.6-5.6l-1.4 1.4M14 10a4 4 0 0 0-6-.4l-2.6 2.6a4 4 0 0 0 5.6 5.6l1.4-1.4';
+  static const down = 'm6 9.5 6 6 6-6';
   static final info = '${_circle(12, 12, 8.5)}M12 11v5.5M12 7.8h.01';
   static const next = 'm9 5 7 7-7 7';
   static const check = 'm5 12.5 4.5 4.5L19 7';

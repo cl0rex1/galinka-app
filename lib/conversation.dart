@@ -3,9 +3,12 @@ import 'dart:io' show File;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'appearance.dart';
@@ -176,13 +179,32 @@ class _ConversationScreenState extends State<ConversationScreen> {
   ChatPreview get _chat => _live?.byId(widget.chat.id) ?? widget.chat;
   StreamSubscription<Map<String, dynamic>>? _sub;
   bool _loading = false, _more = false, _older = false;
-  String _readId = '';
+
+  /// Каким чат был при открытии: сколько непрочитанного и с какого места.
+  late final _was = _chat;
+
+  /// До какого времени уже сказали серверу «прочитано».
+  late DateTime? _readTo = _was.readAt;
+
+  /// Сообщение, с которого началось непрочитанное: над ним черта, с него открывается чат.
+  String? _newId;
+
+  /// Первая страница с сервера пришла; [_placing] — лента едет к непрочитанному, этого пути не видно.
+  bool _opened = false, _placing = false;
+
+  /// Лента прокручена вверх: видна кнопка «Вниз».
+  bool _far = false;
+  Timer? _reading;
+
+  /// Непрочитанные упоминания, старые первыми: к ним ведёт кнопка «@».
+  List<String> _mentions = [];
+
   /// День переписки из списка чатов; написанное в этом сеансе — всегда «Сегодня».
   late final _old = {...demoMessages(widget.chat)};
   String _day(Msg m) => m.at != null ? dayLabel(m.at!) : !_old.contains(m) ? 'Сегодня' : switch (widget.chat.time) { 'Вчера' => 'Вчера', 'Пн' => 'Понедельник', _ => 'Сегодня' };
 
   /// Черновик из списка чатов ждёт в поле ввода.
-  late final _input = TextEditingController(text: widget.chat.status == 'Черновик:' ? widget.chat.last : null);
+  late final _input = TextEditingController(text: _chat.draft.isNotEmpty ? _chat.draft : widget.chat.status == 'Черновик:' ? widget.chat.last : null);
   final _focus = FocusNode();
   Msg? _reply;
 
@@ -208,19 +230,63 @@ class _ConversationScreenState extends State<ConversationScreen> {
       if (m == null) return _toast('Этого сообщения уже нет', Ic.info);
     }
     m = _anchor(m);
-    // Лента строит только видимое: едем вверх по экрану, пока строка не появится.
-    for (var n = 0; n < 400 && _rows[m]?.currentContext == null; n++) {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || !_scroll.hasClients) return;
-      final at = _scroll.position;
-      if (_rows[m]?.currentContext != null || at.pixels >= at.maxScrollExtent && n > 1) break;
-      at.jumpTo(math.min(at.maxScrollExtent, at.pixels + at.viewportDimension * .8));
-    }
-    final row = _rows[m]?.currentContext;
+    final row = await _reach(m);
     if (row == null || !row.mounted) return;
     Scrollable.ensureVisible(row, alignment: .4, duration: Motion.long, curve: Motion.screen);
     setState(() => _flash = m);
     Timer(const Duration(milliseconds: 1400), () => mounted && _flash == m ? setState(() => _flash = null) : null);
+  }
+
+  /// Лента строит только видимое: едем по экрану, пока строка не появится. Сначала вверх, а если [m] ниже — вниз.
+  Future<BuildContext?> _reach(Msg m) async {
+    final shown = _msgs.lastIndexWhere((x) => _rows[x]?.currentContext != null), up = shown < 0 || _msgs.indexOf(m) <= shown;
+    for (var n = 0; n < 400 && _rows[m]?.currentContext == null; n++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return null;
+      final at = _scroll.position, end = up ? at.maxScrollExtent : 0.0;
+      if (_rows[m]?.currentContext != null || at.pixels == end && n > 1) break;
+      final step = at.viewportDimension * .8;
+      at.jumpTo((at.pixels + (up ? step : -step)).clamp(0, at.maxScrollExtent));
+    }
+    return _rows[m]?.currentContext;
+  }
+
+  /// Открыть чат с непрочитанного: черта встаёт под шапку. Если всё новое помещается на экран, лента остаётся внизу.
+  Future<void> _toNew() async {
+    final m = _msgs.where((x) => x.id == _newId).firstOrNull;
+    if (m == null) return;
+    setState(() => _placing = true);
+    final row = (await _reach(m))?.findRenderObject();
+    if (!mounted) return;
+    if (row != null && _scroll.hasClients) {
+      final at = _scroll.position, top = RenderAbstractViewport.of(row).getOffsetToReveal(row, 1).offset;
+      at.jumpTo((top + _topH + 48).clamp(0, at.maxScrollExtent));
+    }
+    setState(() => _placing = false);
+  }
+
+  /// К последним сообщениям; издалека — рывком, чтобы не ждать.
+  void _toEnd() {
+    final at = _scroll.position;
+    if (at.pixels > at.viewportDimension * 2) at.jumpTo(at.viewportDimension);
+    at.animateTo(0, duration: Motion.long, curve: Motion.screen);
+  }
+
+  /// К следующему упоминанию.
+  void _toMention() {
+    final id = _mentions.first;
+    setState(() => _mentions = _mentions.sublist(1));
+    _jumpTo(Msg('', '', id: id));
+  }
+
+  void _onScroll() {
+    if (_scroll.position.extentAfter < 800) _loadOlder();
+    final far = _scroll.position.pixels > 320;
+    if (far != _far) setState(() => _far = far);
+    _reading ??= Timer(const Duration(milliseconds: 250), () {
+      _reading = null;
+      if (mounted) _markRead();
+    });
   }
 
   /// Поиск по этой переписке: найденное закрывает поиск, лента едет к сообщению.
@@ -266,8 +332,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
     _loading = true;
     try {
-      final got = await _live!.history(widget.chat.id!);
+      final first = !_opened;
+      // Непрочитанного больше страницы — берём всё с места, где остановились.
+      final got = await _live!.history(widget.chat.id!, since: first && _was.unread > 40 ? _was.readAt : null);
       if (!mounted) return;
+      _opened = true;
       final known = {for (final m in _msgs) ?m.id};
       if (known.isEmpty || got.more && !got.msgs.any((m) => known.contains(m.id))) {
         _reset(got.msgs, got.more);
@@ -278,7 +347,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
         }
         got.msgs.forEach(_take);
       }
-      _markRead();
+      if (first && _was.unread > 0 && _was.readAt != null) {
+        final start = _msgs.where((m) => m.id != null && !m.out && m.at!.isAfter(_was.readAt!)).firstOrNull;
+        if (start != null) _newId = _anchor(start).id;
+        if (widget.focus == null) await _toNew();
+      }
+      _markSoon();
     } on ApiError catch (e) {
       if (mounted && _msgs.isEmpty) _toast(e.message, Ic.info);
     } finally {
@@ -375,7 +449,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
     switch (e['type']) {
       case 'message':
         setState(() => _take(_live!.message(e['message'] as Map<String, dynamic>)));
-        _markRead();
+        _markSoon();
+      case 'draft' when _editing == null && _input.text.trim() == _draft.trim():
+        // Дописали на другом устройстве, а здесь поле не трогали.
+        _input.text = _draft = e['draft'] as String? ?? '';
       case 'sending' || 'failed' || 'sent':
         final m = mine(), to = switch (e['type']) { 'sending' => Sent.sending, 'failed' => Sent.failed, _ => Sent.done };
         // Событие с самим сообщением могло прийти раньше ответа на отправку.
@@ -390,6 +467,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
             if (_msgs[i].out && !_msgs[i].read && _msgs[i].id != null) _swap(_msgs[i], _msgs[i].copyWith(read: true));
           }
         });
+      case 'refresh' when e['removedUserId'] == _live!.myId:
+        _left();
       case 'refresh':
         final gone = e['deletedId'];
         if (gone == null) {
@@ -400,15 +479,86 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
   }
 
+  /// Группы больше нет или вас из неё убрали: закрыть чат со всем, что над ним открыто.
+  void _left() {
+    final route = ModalRoute.of(context), nav = Navigator.of(context);
+    if (route == null || !route.isActive) return;
+    nav.popUntil((r) => r == route);
+    showToast(context, 'Вы больше не в группе «${_chat.name}»', icon: Ic.info, bottom: 96);
+    nav.pop();
+  }
+
+  /// Новые строки появятся только в следующем кадре.
+  void _markSoon() => WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _markRead() : null);
+
+  /// Самое новое сообщение из тех, что на экране.
+  Msg? get _seen {
+    final end = MediaQuery.sizeOf(context).height - _bottomH;
+    for (final m in _msgs.reversed) {
+      final row = m.id == null ? null : _rows[_anchor(m)]?.currentContext?.findRenderObject() as RenderBox?;
+      if (row != null && row.attached && row.localToGlobal(Offset.zero).dy < end) return m;
+    }
+    return null;
+  }
+
   /// Прочитано то, что на экране, — только пока приложение открыто.
   void _markRead() {
     final life = WidgetsBinding.instance.lifecycleState;
-    if (life != null && life != AppLifecycleState.resumed) return;
-    final last = _msgs.where((m) => m.id != null).lastOrNull?.id;
-    if (last == null || last == _readId) return;
-    final before = _readId;
-    _readId = last;
-    _live!.read(widget.chat.id!, last).catchError((_) => _readId = before);
+    if (_placing || life != null && life != AppLifecycleState.resumed) return;
+    final last = _seen, before = _readTo;
+    if (last == null || before != null && !last.at!.isAfter(before)) return;
+    _readTo = last.at;
+    final seen = {for (final m in _msgs) if (!m.at!.isAfter(last.at!)) m.id};
+    setState(() => _mentions = [for (final id in _mentions) if (!seen.contains(id)) id]);
+    _live!.read(widget.chat.id!, last.id!).catchError((_) => _readTo = before);
+  }
+
+  /// Сколько нового ниже экрана.
+  int get _below => _readTo == null ? 0 : _msgs.where((m) => m.id != null && !m.out && m.at!.isAfter(_readTo!)).length;
+
+  // ——— Черновик ———
+
+  /// Что из поля уже сохранено.
+  late String _draft = _chat.draft;
+  Timer? _drafting;
+
+  void _draftSoon() {
+    _drafting?.cancel();
+    _drafting = Timer(const Duration(seconds: 1), _keepDraft);
+  }
+
+  void _keepDraft() {
+    _drafting?.cancel();
+    final text = _input.text.trimRight();
+    if (_editing != null || text == _draft) return;
+    _draft = text;
+    unawaited(_live!.saveDraft(widget.chat.id!, text));
+  }
+
+  // ——— Упоминание ———
+
+  /// Начатое «@имя» перед курсором: где оно начинается и что уже набрано.
+  ({int from, String q})? get _naming {
+    final s = _input.selection;
+    if (!widget.chat.group || !s.isValid || !s.isCollapsed) return null;
+    final m = RegExp(r'(?:^|\s)@([\wа-яё]*)$', caseSensitive: false).firstMatch(_input.text.substring(0, s.start));
+    return m == null ? null : (from: s.start - m[1]!.length, q: m[1]!.toLowerCase());
+  }
+
+  List<Contact> get _named {
+    final n = _naming;
+    if (n == null) return const [];
+    return _people.values
+        .where((c) => c.username != null && (c.username!.startsWith(n.q) || c.name.toLowerCase().split(' ').any((w) => w.startsWith(n.q))))
+        .take(4)
+        .toList();
+  }
+
+  void _mention(Contact c) {
+    final n = _naming;
+    if (n == null) return;
+    final v = _input.value, name = '${c.username} ';
+    _input.value = TextEditingValue(text: v.text.replaceRange(n.from, v.selection.start, name), selection: TextSelection.collapsed(offset: n.from + name.length));
   }
 
   DateTime _typed = DateTime(0);
@@ -442,8 +592,6 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (now != null) _drop(now);
   }
 
-  String _messages(Msg m) => '/chats/${widget.chat.id}/messages/${m.id}';
-
   /// Поставить или снять свою реакцию; в Galinka она одна, поэтому прежняя снимается.
   Future<void> _react(Msg m, String e) async {
     if (_live == null) return setState(() => _reactions[m] == e ? _reactions.remove(m) : _reactions[m] = e);
@@ -458,6 +606,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (_live == null) return setState(() => _pin = m?.preview);
     _ask(() => _live.call('PUT', '/chats/${widget.chat.id}/pin', body: {'messageId': m?.id}));
   }
+
+  /// В группе закрепляет только владелец.
+  bool get _canPin => _live == null || !widget.chat.group || _chat.owner;
 
   String? get _pinText => _live == null ? _pin : _chat.pin?.text;
 
@@ -481,13 +632,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   /// Выбранные в порядке ленты, сверху вниз.
   List<Msg> get _pickedInOrder => [for (final m in _msgs) if (_picked.contains(m)) m];
 
-  void _deletePicked() {
-    final n = _picked.length;
-    for (final m in _pickedInOrder) {
-      _delete(m);
-    }
-    _toast(n == 1 ? 'Сообщение удалено' : 'Удалено сообщений: $n', Ic.trash);
-  }
+  void _deletePicked() => _delete(_pickedInOrder);
 
   /// Одно сообщение — его текст; несколько — «Кто: текст» по строке на сообщение.
   Future<void> _copyPicked() async {
@@ -771,6 +916,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
       out: m.out,
       inset: widget.chat.group ? 40 : 0,
       pinned: _live == null ? _pin == m.preview : m.id != null && _chat.pin?.id == m.id,
+      pin: _canPin,
+      // В личном чате «прочитано» уже видно; подробности есть у группы, реакций и правок.
+      details: m.id != null && !widget.chat.saved && (widget.chat.group && m.out || m.reactions.isNotEmpty || m.edited),
       info: [m.time, if (m.out) m.read ? 'прочитано' : _live == null ? 'доставлено' : 'отправлено', if (m.edited) 'изменено']
           .join(' · '),
       copy: m.text.isNotEmpty,
@@ -795,7 +943,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
       case 'copy':
         await Clipboard.setData(ClipboardData(text: m.text));
         if (mounted) _toast('Скопировано', Ic.copy);
+      case 'details':
+        await _details(m);
       case 'edit':
+        if (_live != null) _keepDraft(); // вернётся в поле после правки
         _input.text = m.text;
         _input.selection = TextSelection.collapsed(offset: m.text.length);
         setState(() {
@@ -815,7 +966,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       case 'select':
         _pick(m);
       case 'delete':
-        _delete(m);
+        _delete([m]);
       default:
         _react(m, pick);
     }
@@ -829,19 +980,86 @@ class _ConversationScreenState extends State<ConversationScreen> {
   /// Уведомление над полем ввода.
   void _toast(String text, String icon) => showToast(context, text, icon: icon, bottom: 76);
 
-  /// Своё удаляется у всех; чужое — только у себя, если чат не ваш: так же решает сервер.
-  void _delete(Msg m) => _albumOf(m).forEach(_deleteOne);
-
-  void _deleteOne(Msg m) {
-    _drop(m);
-    if (_live == null) return;
-    if (m.id == null) return _live.drop(widget.chat.id!, m);
-    final everyone = m.out || widget.chat.group && _chat.owner;
-    if (!everyone) _toast('Удалено только у вас', Ic.trash);
-    _ask(() async {
-      await _live.call('DELETE', _messages(m), query: {'scope': everyone ? 'all' : 'me'});
+  /// Удалить у себя или у всех. У всех — своё, а владельцу группы — любое: так же решает сервер.
+  Future<void> _delete(List<Msg> ms) async {
+    final n = ms.length, live = _live, chat = widget.chat.id, all = [for (final m in ms) ..._albumOf(m)];
+    final done = n == 1 ? 'Сообщение удалено' : 'Удалено сообщений: $n';
+    if (live == null) {
+      all.forEach(_drop);
+      if (n > 1 || _picking) _toast(done, Ic.trash);
+      return;
+    }
+    var scope = 'all' as String?;
+    if (!widget.chat.saved) {
+      final any = all.every((m) => m.out || widget.chat.group && _chat.owner);
+      scope = await choose(context, n == 1 ? 'Удалить сообщение?' : 'Удалить ${plural(n, 'сообщение', 'сообщения', 'сообщений')}?',
+          [if (any) ('all', 'Удалить у всех'), ('me', 'Удалить только у себя')], red: any ? 'all' : 'me');
+    }
+    if (scope == null || !mounted) return;
+    final back = [for (final m in all) if (m.id != null && live.canRestore(m)) m], undo = back.length == all.length;
+    all.forEach(_drop);
+    final gone = _ask(() async {
+      await Future.wait([
+        for (final m in all)
+          if (m.id != null) live.delete(chat!, m, everyone: scope == 'all'),
+      ]);
       return true;
-    }).then((ok) => ok == null && mounted ? _load() : null); // не удалилось — сообщение возвращается
+    }).then((ok) {
+      if (ok == null && mounted) _load(); // не удалилось — сообщение возвращается
+      return ok ?? false;
+    });
+    showToast(context, scope == 'me' ? 'Удалено только у вас' : done, icon: Ic.trash, bottom: 76, action: undo ? 'Вернуть' : null, onAction: () async {
+      if (!await gone) return;
+      // Вернувшееся сообщение приходит событием, как новое.
+      await _ask(() => Future.wait([for (final m in back) live.undelete(chat!, m)]));
+    });
+  }
+
+  /// Кто прочитал, кто что поставил и что было до правки.
+  Future<void> _details(Msg m) async {
+    final got = await _ask(() => _live!.details(widget.chat.id!, m));
+    if (got == null || !mounted) return;
+    final p = context.pal, small = TextStyle(fontSize: 13, color: p.text2);
+    Widget caption(String s) => Padding(padding: const EdgeInsets.fromLTRB(20, 14, 20, 4), child: Text(s, style: small.copyWith(fontWeight: FontWeight.w600)));
+    Widget person(Contact c, Widget end) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
+          child: Row(children: [
+            Avatar(c.initials, photo: c.avatar, size: 36),
+            const SizedBox(width: 12),
+            Expanded(child: Text(c.id == _live!.myId ? 'Вы' : c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.text))),
+            const SizedBox(width: 8),
+            end,
+          ]),
+        );
+    await showGlassSheet<void>(context, handle: true, scroll: true, builder: (sheet) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .6),
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+              if (got.reactions.isNotEmpty) ...[
+                caption('Реакции'),
+                for (final (emoji, who) in got.reactions)
+                  for (final c in who) person(c, Text(emoji, style: const TextStyle(fontSize: 20))),
+              ],
+              if (widget.chat.group && m.out) ...[
+                caption(got.readers.isEmpty ? 'Пока никто не прочитал' : 'Прочитали'),
+                for (final (c, at) in got.readers) person(c, Text(whenText(at), style: small)),
+              ],
+              if (got.edits.isNotEmpty) ...[
+                caption('Было до правки'),
+                for (final (text, at) in got.edits)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(text, style: TextStyle(fontSize: 15, height: 1.35, color: p.text)),
+                      const SizedBox(height: 2),
+                      Text('изменено ${whenText(at)}', style: small),
+                    ]),
+                  ),
+              ],
+              if (got.reactions.isEmpty && got.edits.isEmpty && !(widget.chat.group && m.out)) caption('Подробностей у этого сообщения нет'),
+            ]),
+          ),
+        ));
   }
 
   void _drop(Msg m) {
@@ -875,7 +1093,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   void _stopEditing() {
     _editing = null;
-    _input.clear();
+    _live == null ? _input.clear() : _input.text = _draft;
   }
 
   /// Правка встаёт на место старого сообщения: реакции и закреп переходят к новому тексту.
@@ -913,9 +1131,17 @@ class _ConversationScreenState extends State<ConversationScreen> {
       _live.addListener(_redraw);
       _sub = _live.events.listen(_onEvent);
       _input.addListener(_tellTyping);
-      _scroll.addListener(() => _scroll.position.extentAfter < 800 ? _loadOlder() : null);
+      _input.addListener(_draftSoon);
+      _scroll.addListener(_onScroll);
+      if (_was.mention) _live.mentions(widget.chat.id!).then((ids) => mounted ? setState(() => _mentions = ids) : null, onError: (_) {});
     }
-    _life = AppLifecycleListener(onResume: () => _live == null ? null : _markRead(), onHide: () => _rec ? _recStop(send: _locked) : _micOff());
+    _life = AppLifecycleListener(
+      onResume: () => _live == null ? null : _markRead(),
+      onHide: () {
+        if (_live != null) _keepDraft();
+        _rec ? _recStop(send: _locked) : _micOff();
+      },
+    );
     _recorder.warm(); // чтобы запись по зажатию начиналась сразу
     // Ждём, пока экран доедет: подсветка видна уже на месте.
     final f = widget.focus;
@@ -935,10 +1161,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   /// Имена и фото участников группы.
   void _meet() {
+    _count = _chat.members;
     if (widget.chat.group) _live!.members(widget.chat.id!).then((all) => mounted ? setState(() => _people = {for (final c in all) c.id: c}) : null, onError: (_) {});
   }
 
-  void _redraw() => setState(() {});
+  void _redraw() {
+    if (_chat.members != _count) _meet();
+    setState(() {});
+  }
+
+  int _count = 0;
 
   /// Участники группы по номеру: их фото у сообщений.
   Map<String?, Contact> _people = const {};
@@ -946,6 +1178,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
   @override
   void dispose() {
     _live?.removeListener(_redraw);
+    _reading?.cancel();
+    // Список чатов узнает о черновике после кадра: сейчас дерево перестраивать нельзя.
+    if (_live != null && _editing == null && _input.text.trimRight() != _draft) {
+      final live = _live, id = widget.chat.id!, text = _input.text.trimRight();
+      WidgetsBinding.instance.addPostFrameCallback((_) => Live.i == live ? live.saveDraft(id, text) : null);
+    }
+    _drafting?.cancel();
     _sub?.cancel();
     _scroll.dispose();
     _life.dispose();
@@ -963,6 +1202,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     if (_editing != null) return _saveEdit(text);
     _post(_live?.send(widget.chat.id!, text, reply: _reply) ?? Msg(text, _now(), reply: _reply));
     _input.clear(); // поле очищается сразу: очередь не ждёт сети
+    if (_live != null) _keepDraft();
     _focus.requestFocus();
     setState(() {});
   }
@@ -978,7 +1218,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
     final size = MediaQuery.sizeOf(context);
     final from = box == null ? Offset(size.width - 32, 60) : box.localToGlobal(box.size.center(Offset.zero));
     final pick = await Navigator.of(context).push<String>(foamRoute(ProfileScreen(chat: _chat, messages: _msgs), from: from));
-    if (pick == 'search' && mounted) _search();
+    if (!mounted) return;
+    if (pick == 'search') _search();
+    if (pick == 'left') _left();
   }
 
   @override
@@ -1022,7 +1264,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     Center(
                       child: const EmptyState(Figure.chat, 'Здесь пока тихо', sub: 'Напишите первое сообщение'),
                     ),
-                  AnimatedList(
+                  Opacity(opacity: _placing ? 0 : 1, child: AnimatedList(
                 key: _list,
                 controller: _scroll,
                 reverse: true,
@@ -1061,6 +1303,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   final item = Column(
                     children: [
                       if (older == null || _day(older) != _day(m)) _DatePill(_day(m)),
+                      if (m.id != null && m.id == _newId) const _NewLine(),
                       Padding(
                         key: _rows.putIfAbsent(m, GlobalKey.new),
                         padding: EdgeInsets.only(top: runStart && older != null ? 12 : 3),
@@ -1117,9 +1360,18 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     ),
                   );
                 },
-              ),
+              )),
             ],
               ),
+            ),
+            // «Вниз» и «@» стоят над полем ввода справа.
+            Positioned(
+              right: 8,
+              bottom: _bottomH + 8,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                _JumpButton(Ic.at, 'К упоминанию', shown: !_picking && _mentions.isNotEmpty, count: _mentions.length, onTap: _toMention),
+                _JumpButton(Ic.down, 'К последним сообщениям', shown: !_picking && _far, count: _far ? _below : 0, onTap: _toEnd),
+              ]),
             ),
             // Шапка парит над лентой, как поле ввода внизу: у «Назад», имени и аватара своё стекло,
             // а лента уходит под них. В режиме выбора — сплошная полоса, как панель выбора снизу.
@@ -1226,18 +1478,29 @@ class _ConversationScreenState extends State<ConversationScreen> {
                                             const SizedBox(width: 14),
                                             Container(width: 2, height: 26, decoration: BoxDecoration(color: p.acc, borderRadius: BorderRadius.circular(1))),
                                             const SizedBox(width: 10),
+                                            // Полоска ведёт к самому сообщению.
                                             Expanded(
-                                              child: Text.rich(
-                                                TextSpan(children: [
-                                                  const TextSpan(text: 'Закреплено: ', style: TextStyle(fontWeight: FontWeight.w600)),
-                                                  TextSpan(text: _pinText),
-                                                ]),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(fontSize: 14, color: p.text2),
+                                              child: GestureDetector(
+                                                behavior: HitTestBehavior.opaque,
+                                                onTap: _chat.pin == null || _live == null ? null : () => _jumpTo(Msg('', '', id: _chat.pin!.id)),
+                                                child: SizedBox(
+                                                  height: 48,
+                                                  child: Align(
+                                                    alignment: Alignment.centerLeft,
+                                                    child: Text.rich(
+                                                      TextSpan(children: [
+                                                        const TextSpan(text: 'Закреплено: ', style: TextStyle(fontWeight: FontWeight.w600)),
+                                                        TextSpan(text: _pinText),
+                                                      ]),
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: TextStyle(fontSize: 14, color: p.text2),
+                                                    ),
+                                                  ),
+                                                ),
                                               ),
                                             ),
-                                            TapIcon(tooltip: 'Открепить', onPressed: () => _setPin(null), icon: Icon24(Ic.close, size: 20, color: p.text2)),
+                                            if (!_canPin) const SizedBox(width: 14) else TapIcon(tooltip: 'Открепить', onPressed: () => _setPin(null), icon: Icon24(Ic.close, size: 20, color: p.text2)),
                                           ]),
                                         ),
                                       ),
@@ -1268,6 +1531,39 @@ class _ConversationScreenState extends State<ConversationScreen> {
               padding: const EdgeInsets.only(top: 8),
               child: Column(
                 children: [
+                  // Кого упомянуть: участники, подходящие под начатое «@имя».
+                  AnimatedSize(
+                    duration: Motion.short,
+                    curve: Motion.screen,
+                    alignment: Alignment.bottomCenter,
+                    child: _live == null || _named.isEmpty
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                            child: BarShell(
+                              radius: 18,
+                              child: Material(
+                                type: MaterialType.transparency,
+                                child: Column(children: [
+                                  for (final c in _named)
+                                    InkWell(
+                                      onTap: () => _mention(c),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                        child: Row(children: [
+                                          Avatar(c.initials, photo: c.avatar, size: 32),
+                                          const SizedBox(width: 10),
+                                          Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.text))),
+                                          const SizedBox(width: 8),
+                                          Text('@${c.username}', style: TextStyle(fontSize: 13, color: p.text2)),
+                                        ]),
+                                      ),
+                                    ),
+                                ]),
+                              ),
+                            ),
+                          ),
+                  ),
                   // Ответ: цитата над полем, крестик отменяет.
                   AnimatedSize(
                     duration: Motion.short,
@@ -1533,6 +1829,68 @@ class _PickBar extends StatelessWidget {
         act(Ic.copy, 'Копировать', canCopy ? onCopy : null),
         act(Ic.forward, 'Переслать', onForward),
       ]),
+    );
+  }
+}
+
+/// Черта, с которой начинается непрочитанное.
+class _NewLine extends StatelessWidget {
+  const _NewLine();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, line = Expanded(child: Container(height: 1, color: p.acc.withValues(alpha: .35)));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(children: [
+        line,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text('Новые сообщения', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.acc)),
+        ),
+        line,
+      ]),
+    );
+  }
+}
+
+/// Круглая кнопка над полем ввода: вниз ленты или к упоминанию. Число — сколько там непрочитанного.
+class _JumpButton extends StatelessWidget {
+  const _JumpButton(this.icon, this.label, {required this.shown, required this.count, required this.onTap});
+
+  final String icon, label;
+  final bool shown;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return AnimatedSwitcher(
+      duration: Motion.short,
+      transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
+      child: !shown
+          ? const SizedBox(width: 48)
+          : Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
+                BarShell(radius: 24, child: TapIcon(tooltip: label, onPressed: onTap, icon: Icon24(icon, color: p.text))),
+                if (count > 0)
+                  Positioned(
+                    top: -8,
+                    child: IgnorePointer(
+                      child: Container(
+                        height: 18,
+                        constraints: const BoxConstraints(minWidth: 18),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: p.acc, borderRadius: BorderRadius.circular(10)),
+                        child: Text('$count', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.onAcc)),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
     );
   }
 }
@@ -1822,15 +2180,7 @@ class _Bubble extends StatelessWidget {
             padding: m.photos != null ? const EdgeInsets.fromLTRB(9, 6, 9, 3) : EdgeInsets.zero,
             child: Stack(
             children: [
-              Text.rich(
-                TextSpan(
-                  children: [
-                    ..._spans(m.text, p, out),
-                    WidgetSpan(child: SizedBox(width: (out ? 62 : 42) + (m.edited ? 28 : 0), height: 12)),
-                  ],
-                ),
-                style: TextStyle(fontSize: Prefs.i.textSize, height: 1.35, color: fg),
-              ),
+              _BodyText(m.text, color: fg, accent: out ? p.onAcc : p.acc, tail: (out ? 62 : 42) + (m.edited ? 28 : 0)),
               Positioned(right: 0, bottom: 0, child: metaRow),
             ],
           ),
@@ -1873,7 +2223,7 @@ class _Bubble extends StatelessWidget {
                       final who = m.senderId != null
                           ? by ?? Contact(a, id: m.senderId)
                           : demoContacts.firstWhere((c) => c.name == a || c.name.startsWith('$a '), orElse: () => Contact(a));
-                      Navigator.of(context).push(slideRoute(ProfileScreen(chat: who.chat, messages: const [])));
+                      Navigator.of(context).push(slideRoute(ProfileScreen(chat: who.chat, messages: const [], inside: false)));
                     },
                     child: Padding(padding: const EdgeInsets.only(top: 16, right: 8), child: Avatar(m.author!.characters.first, photo: by?.avatar, size: 32)),
                   ),
@@ -1883,26 +2233,110 @@ class _Bubble extends StatelessWidget {
       ],
     );
   }
+}
 
-  /// Упоминания подсвечены цветом акцента.
-  static List<InlineSpan> _spans(String text, Palette p, bool out) {
-    final spans = <InlineSpan>[];
-    text.splitMapJoin(
-      RegExp(r'@[\wа-яё]+', caseSensitive: false),
-      onMatch: (m) {
-        spans.add(
-          TextSpan(
-            text: m[0],
-            style: TextStyle(color: out ? p.onAcc : p.acc, fontWeight: FontWeight.w500, backgroundColor: (out ? p.onAcc : p.acc).withValues(alpha: .14)),
-          ),
-        );
+/// Куски текста сообщения: обычный, `@упоминание` или ссылка с её адресом.
+List<({String text, Uri? link, bool mention})> textParts(String text) {
+  final out = <({String text, Uri? link, bool mention})>[];
+  void plain(String s) => s.isEmpty ? null : out.add((text: s, link: null, mention: false));
+  text.splitMapJoin(
+    RegExp(r'https?://[^\s<>"«»]+|@[\wа-яё]+', caseSensitive: false),
+    onMatch: (m) {
+      var s = m[0]!;
+      if (s.startsWith('@')) {
+        out.add((text: s, link: null, mention: true));
         return '';
-      },
-      onNonMatch: (s) {
-        spans.add(TextSpan(text: s));
-        return '';
-      },
-    );
-    return spans;
+      }
+      // Точка и скобка в конце предложения — не часть адреса; скобка, открытая внутри адреса, — часть.
+      var end = s.length;
+      bool loose(String url) => url.endsWith(')') && ')'.allMatches(url).length > '('.allMatches(url).length;
+      while (end > 0 && (".,;:!?']".contains(s[end - 1]) || loose(s.substring(0, end)))) {
+        end--;
+      }
+      final tail = s.substring(end);
+      s = s.substring(0, end);
+      final link = Uri.tryParse(s);
+      link == null || link.host.isEmpty ? plain(s) : out.add((text: s, link: link, mention: false));
+      plain(tail);
+      return '';
+    },
+    onNonMatch: (s) {
+      plain(s);
+      return '';
+    },
+  );
+  return out;
+}
+
+/// Открыть ссылку из сообщения. Приглашение в группу своей Galinka открывается прямо здесь.
+Future<void> openLink(BuildContext context, Uri link) async {
+  final token = inviteToken('$link'), live = Live.i;
+  final own = kIsWeb && Api.server.isEmpty ? Uri.base.host : Uri.parse(Api.server).host;
+  if (token != null && live != null && link.host == own) return joinGroup(context, token);
+  final ok = await launchUrl(link, mode: LaunchMode.externalApplication).catchError((_) => false);
+  if (!ok && context.mounted) showToast(context, 'Ссылка не открылась', icon: Ic.info);
+}
+
+/// Спросить и вступить в группу по приглашению.
+Future<void> joinGroup(BuildContext context, String token) async {
+  final yes = await choose(context, 'Вас приглашают в группу', const [(true, 'Вступить'), (false, 'Не сейчас')]);
+  if (yes != true || !context.mounted) return;
+  try {
+    final chat = await Live.i!.join(token);
+    if (context.mounted) await openChat(context, chat);
+  } on ApiError catch (e) {
+    if (context.mounted) showToast(context, e.message, icon: Ic.info);
   }
+}
+
+/// Текст сообщения: ссылки нажимаются, упоминания подсвечены. В конце остаётся место [tail] под время.
+class _BodyText extends StatefulWidget {
+  const _BodyText(this.text, {required this.color, required this.accent, required this.tail});
+
+  final String text;
+  final Color color, accent;
+  final double tail;
+
+  @override
+  State<_BodyText> createState() => _BodyTextState();
+}
+
+class _BodyTextState extends State<_BodyText> {
+  late var _parts = textParts(widget.text);
+  final _taps = <Uri, TapGestureRecognizer>{};
+
+  TapGestureRecognizer _tap(Uri link) => _taps[link] ??= TapGestureRecognizer()..onTap = () => openLink(context, link);
+
+  @override
+  void didUpdateWidget(_BodyText old) {
+    super.didUpdateWidget(old);
+    if (old.text != widget.text) _parts = textParts(widget.text);
+  }
+
+  @override
+  void dispose() {
+    for (final t in _taps.values) {
+      t.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+        TextSpan(children: [
+          for (final part in _parts)
+            TextSpan(
+              text: part.text,
+              recognizer: part.link == null ? null : _tap(part.link!),
+              mouseCursor: part.link == null ? null : SystemMouseCursors.click,
+              style: part.mention
+                  ? TextStyle(color: widget.accent, fontWeight: FontWeight.w500, backgroundColor: widget.accent.withValues(alpha: .14))
+                  : part.link == null
+                      ? null
+                      : TextStyle(color: widget.accent, decoration: TextDecoration.underline, decorationColor: widget.accent.withValues(alpha: .45)),
+            ),
+          WidgetSpan(child: SizedBox(width: widget.tail, height: 12)),
+        ]),
+        style: TextStyle(fontSize: Prefs.i.textSize, height: 1.35, color: widget.color),
+      );
 }

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
 
@@ -52,10 +53,22 @@ class ChatPreview {
     this.owner = true,
     this.pin,
     this.avatar,
+    this.ownerId,
+    this.readAt,
+    this.draft = '',
   });
 
   /// Номер фото на сервере.
   final String? avatar;
+
+  /// Владелец группы; по нему он подписан среди участников.
+  final String? ownerId;
+
+  /// До какого времени чат прочитан: дальше — «Новые сообщения».
+  final DateTime? readAt;
+
+  /// Недописанное сообщение: своё с этого или другого устройства.
+  final String draft;
 
   /// Номер чата на сервере; null — демо-чат.
   final String? id, lastId;
@@ -87,7 +100,9 @@ class ChatPreview {
   /// Тот же чат с «печатает…» или без него.
   ChatPreview withStatus(String? status) => _with(status);
 
-  ChatPreview _with(String? status, {int? unread, bool? mention, bool? pinned, bool? muted}) => ChatPreview(
+  ChatPreview withDraft(String draft) => _with(status, draft: draft);
+
+  ChatPreview _with(String? status, {int? unread, bool? mention, bool? pinned, bool? muted, String? draft}) => ChatPreview(
     name,
     initials,
     last,
@@ -111,6 +126,9 @@ class ChatPreview {
     owner: owner,
     pin: pin,
     avatar: avatar,
+    ownerId: ownerId,
+    readAt: readAt,
+    draft: draft ?? this.draft,
   );
 }
 
@@ -175,7 +193,14 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _live?.addListener(_sync);
     if (_live != null) _take(_live.chats);
+    // Веб открыли по ссылке-приглашению.
+    if (inviteToken('${Uri.base}') case final token? when kIsWeb && _live != null && !_invited) {
+      _invited = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? joinGroup(context, token) : null);
+    }
   }
+
+  static bool _invited = false;
 
   @override
   void dispose() {
@@ -564,7 +589,7 @@ class _ChatRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
+    final p = context.pal, typing = c.status?.contains('печатает') ?? false;
     Widget badge(Widget child, {bool muted = false, Key? key}) => Container(
       key: key,
       constraints: const BoxConstraints(minWidth: 22),
@@ -620,14 +645,18 @@ class _ChatRow extends StatelessWidget {
                             child: Text.rich(
                               TextSpan(
                                 children: [
-                                  if (c.status != null)
+                                  if (typing)
+                                    TextSpan(text: c.status, style: TextStyle(color: p.acc, fontWeight: FontWeight.w500))
+                                  else if (c.draft.isNotEmpty) ...[
+                                    TextSpan(text: 'Черновик: ', style: TextStyle(color: p.text, fontWeight: FontWeight.w500)),
+                                    TextSpan(text: c.draft),
+                                  ] else if (c.status != null)
                                     TextSpan(
                                       text: c.status,
-                                      // «печатает» — цветом акцента, «Черновик:» — основным цветом, без курсива.
-                                      style: TextStyle(color: c.status!.contains('печатает') ? p.acc : p.text, fontWeight: FontWeight.w500),
+                                      // «печатает» — цветом акцента и без прежнего сообщения рядом, «Черновик:» — основным цветом, без курсива.
+                                      style: TextStyle(color: p.text, fontWeight: FontWeight.w500),
                                     ),
-                                  if (c.status != null && c.last.isNotEmpty) const TextSpan(text: ' '),
-                                  TextSpan(text: c.last),
+                                  if (!typing && c.draft.isEmpty) TextSpan(text: c.status == null ? c.last : ' ${c.last}'),
                                 ],
                               ),
                               maxLines: 1,

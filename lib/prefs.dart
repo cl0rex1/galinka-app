@@ -5,8 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Настройки на телефоне: читаются при запуске, сохраняются сразу при изменении.
-/// Уведомления, конфиденциальность, автозагрузка и профиль начнут действовать с подключением к серверу —
-/// тогда эти значения уйдут на него. ponytail: один словарь значений; отдельные модели появятся вместе с сервером.
+/// Уведомления, конфиденциальность и профиль после входа общие со всеми устройствами: их ведёт `Live`.
+/// ponytail: один словарь значений.
 class Prefs extends ChangeNotifier {
   Prefs._();
 
@@ -38,6 +38,8 @@ class Prefs extends ChangeNotifier {
     'n_groups': true,
     'n_groups_preview': true,
     'n_mentions': true,
+    'n_preview': 'full', // full | sender | none — что видно в уведомлении; на сервере одно на все чаты
+    'n_mention_from': 'all', // all | known | none
     'n_badge': true,
     'n_quiet': false,
     'n_quiet_from': 23 * 60, // минуты от полуночи

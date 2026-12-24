@@ -551,3 +551,12 @@ class _ThumbState extends State<_Thumb> {
         builder: (_, s) => s.data == null ? ColoredBox(color: context.pal.bubbleIn) : Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true),
       );
 }
+
+/// Новая аватарка — своя или группы. Ответ — как получить снимок (null внутри — убрать фото); null — передумали.
+Future<Future<Uint8List?> Function()?> pickAvatar(BuildContext context, {required bool has}) async {
+  final what = has ? await choose(context, 'Фото', [('new', 'Выбрать другое'), ('drop', 'Убрать фото')], red: 'drop') : 'new';
+  if (what == null) return null;
+  if (what == 'drop') return () async => null;
+  final f = await FilePicker.pickFile(type: FileType.image);
+  return f == null ? null : () async => squareAvatar(await f.readAsBytes());
+}

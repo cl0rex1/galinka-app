@@ -60,10 +60,14 @@ const demoContacts = [
 
 /// Строка контакта; в режиме выбора справа — круглая отметка.
 class ContactRow extends StatelessWidget {
-  const ContactRow(this.c, {super.key, required this.onTap, this.selected, this.onCard = false});
+  const ContactRow(this.c, {super.key, required this.onTap, this.selected, this.onCard = false, this.note, this.trailing});
+
+  /// Пометка справа («владелец») и кнопка за ней.
+  final String? note;
+  final Widget? trailing;
 
   final Contact c;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final bool onCard;
 
   /// null — без выбора.
@@ -77,16 +81,18 @@ class ContactRow extends StatelessWidget {
       child: SizedBox(
         height: 60,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.only(left: 16, right: trailing == null ? 16 : 4),
           child: Row(children: [
             Avatar(c.initials, photo: c.avatar, size: 42, online: c.online, plus: c.plus, onCard: onCard),
             const SizedBox(width: 12),
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c.name, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
+                Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
                 Text(c.status, style: TextStyle(fontSize: 13, color: c.online ? p.acc : p.text2)),
               ]),
             ),
+            if (note case final n?) Padding(padding: const EdgeInsets.only(left: 8), child: Text(n, style: TextStyle(fontSize: 13, color: p.text2))),
+            ?trailing,
             if (selected != null)
               AnimatedContainer(
                 duration: Motion.short,
@@ -207,11 +213,18 @@ Future<void> showNewChat(BuildContext context, {required ValueChanged<ChatPrevie
   );
 }
 
+/// Кого добавить в группу; [except] в ней уже есть. null — передумали.
+Future<List<Contact>?> pickPeople(BuildContext context, {required List<Contact> except}) =>
+    showGlassSheet<List<Contact>>(context, scroll: true, safe: true, builder: (_) => FractionallySizedBox(heightFactor: .92, child: _NewChat(onOpen: (_) {}, group: true, except: except)));
+
 class _NewChat extends StatefulWidget {
-  const _NewChat({required this.onOpen, required this.group});
+  const _NewChat({required this.onOpen, required this.group, this.except});
 
   final ValueChanged<ChatPreview> onOpen;
   final bool group;
+
+  /// Выбор для уже созданной группы: без названия, выбранные возвращаются тому, кто открыл.
+  final List<Contact>? except;
 
   @override
   State<_NewChat> createState() => _NewChatState();
@@ -248,6 +261,22 @@ class _NewChatState extends State<_NewChat> {
     super.dispose();
   }
 
+  Future<void> _join(String token) async {
+    final live = Live.i;
+    if (live == null || _busy) return;
+    _busy = true;
+    try {
+      final chat = await live.join(token);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      widget.onOpen(chat);
+    } on ApiError catch (e) {
+      if (mounted) showToast(context, e.message, icon: Ic.info);
+    } finally {
+      _busy = false;
+    }
+  }
+
   Future<void> _create() async {
     final name = _name.text.trim().isEmpty ? _picked.map((c) => c.name.split(' ').first).join(', ') : _name.text.trim();
     if (Live.i case final live?) {
@@ -274,8 +303,9 @@ class _NewChatState extends State<_NewChat> {
     final p = context.pal;
     final q = _query.toLowerCase();
     final own = (Live.i?.contacts ?? demoContacts).where((c) => c.name.toLowerCase().contains(q) || (c.username ?? '').contains(q));
-    final shown = {...own, if (_query.isNotEmpty) ..._people}.toList();
-    final title = !_group ? 'Новый чат' : _naming ? 'Название группы' : 'Участники';
+    final shown = {...own, if (_query.isNotEmpty) ..._people}.where((c) => !(widget.except?.contains(c) ?? false)).toList();
+    final adding = widget.except != null;
+    final title = adding ? 'Кого добавить' : !_group ? 'Новый чат' : _naming ? 'Название группы' : 'Участники';
     return Column(children: [
       const SizedBox(height: 8),
       Container(width: 36, height: 4, decoration: BoxDecoration(color: p.line2, borderRadius: BorderRadius.circular(2))),
@@ -285,7 +315,7 @@ class _NewChatState extends State<_NewChat> {
           SizedBox(
             width: 96,
             child: QuietButton(
-              _group ? 'Назад' : 'Отмена',
+              _group && !adding ? 'Назад' : 'Отмена',
               onTap: () => _naming
                   ? setState(() => _naming = false)
                   : _group && !widget.group
@@ -302,9 +332,9 @@ class _NewChatState extends State<_NewChat> {
             child: !_group
                 ? null
                 : TextButton(
-                    onPressed: _picked.isEmpty ? null : () => _naming ? _create() : setState(() => _naming = true),
+                    onPressed: _picked.isEmpty ? null : () => adding ? Navigator.of(context).pop(_picked) : _naming ? _create() : setState(() => _naming = true),
                     style: TextButton.styleFrom(foregroundColor: p.acc, disabledForegroundColor: p.text2, splashFactory: NoSplash.splashFactory),
-                    child: Text(_naming ? 'Создать' : 'Далее', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    child: Text(adding ? 'Добавить' : _naming ? 'Создать' : 'Далее', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                   ),
           ),
         ]),
@@ -401,13 +431,21 @@ class _NewChatState extends State<_NewChat> {
               child: TextField(
                 onChanged: _search,
                 style: TextStyle(fontSize: 15, color: p.text),
-                decoration: InputDecoration.collapsed(hintText: Live.i == null ? 'Поиск по контактам' : 'Имя или логин', hintStyle: TextStyle(color: p.text2)),
+                decoration: InputDecoration.collapsed(hintText: Live.i == null ? 'Поиск по контактам' : _group ? 'Имя или логин' : 'Имя, логин или ссылка', hintStyle: TextStyle(color: p.text2)),
               ),
             ),
           ]),
         ),
         Expanded(
           child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+            // Вставили ссылку-приглашение вместо имени — вступаем по ней.
+            if (inviteToken(_query) case final token? when !_group)
+              ActionRow(Ic.link, 'Вступить в группу по ссылке', onTap: () => _join(token))
+            else if (shown.isEmpty && (_query.isNotEmpty || widget.except != null))
+              Padding(
+                padding: const EdgeInsets.only(top: 48),
+                child: EmptyState(Figure.search, _query.isEmpty ? 'Найдите человека' : 'Никого не нашлось', sub: _query.length < 2 ? 'Введите имя или логин' : 'Проверьте, как написаны имя или логин'),
+              ),
             if (!_group && _query.isEmpty) ActionRow(Ic.group, 'Новая группа', onTap: () => setState(() => _group = true)),
             ...contactSections(
               context,

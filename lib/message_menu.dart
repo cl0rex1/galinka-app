@@ -14,7 +14,7 @@ const reactions = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 
 /// Меню сообщения: фон размывается, копия пузыря отъезжает так, чтобы сверху встали реакции, снизу — действия.
 /// Возвращает эмодзи реакции или одно из действий: reply, copy, edit, forward, save, pin, select, delete,
-/// more (весь выбор реакций). Пункты разбиты на группы: ответ и текст, куда отправить, удаление — отдельно и красным.
+/// more (весь выбор реакций), details (кто прочитал). Пункты разбиты на группы: ответ и текст, куда отправить, удаление — отдельно и красным.
 /// Высокий пузырь обрезается снизу с растворением, чтобы меню всегда помещалось на экране.
 PopupRoute<String> messageMenuRoute({
   required Rect rect,
@@ -23,6 +23,8 @@ PopupRoute<String> messageMenuRoute({
   required double inset,
   required bool pinned,
   required String info,
+  bool details = false,
+  bool pin = true,
   bool copy = true,
   bool edit = false,
   bool save = false,
@@ -30,7 +32,7 @@ PopupRoute<String> messageMenuRoute({
 }) =>
     _MenuRoute(
       (animation) => _Menu(
-          animation: animation, rect: rect, bubble: bubble, out: out, inset: inset, pinned: pinned, info: info, copy: copy, edit: edit, save: save, reaction: reaction),
+          animation: animation, rect: rect, bubble: bubble, out: out, inset: inset, pinned: pinned, info: info, details: details, pin: pin, copy: copy, edit: edit, save: save, reaction: reaction),
     );
 
 /// Всплывающий маршрут, а не страница: экран переписки под меню не уезжает, только размывается.
@@ -64,6 +66,8 @@ class _Menu extends StatelessWidget {
     required this.inset,
     required this.pinned,
     required this.info,
+    required this.details,
+    required this.pin,
     required this.copy,
     required this.edit,
     required this.save,
@@ -74,6 +78,9 @@ class _Menu extends StatelessWidget {
   final Rect rect;
   final Widget bubble;
   final bool out, pinned, copy, edit, save;
+
+  /// Строка внизу открывает, кто прочитал и что было до правки; [pin] — закреплять разрешено.
+  final bool details, pin;
   final double inset;
   final String info;
   final String? reaction;
@@ -92,13 +99,13 @@ class _Menu extends StatelessWidget {
       [
         ('forward', Ic.forward, 'Переслать'),
         if (save) ('save', Ic.bookmark, 'В Избранное'),
-        ('pin', Ic.pin, pinned ? 'Открепить' : 'Закрепить'),
+        if (pin) ('pin', Ic.pin, pinned ? 'Открепить' : 'Закрепить'),
         ('select', Ic.select, 'Выбрать'),
       ],
       [('delete', Ic.trash, 'Удалить')],
     ];
     final count = groups.fold(0, (n, g) => n + g.length);
-    final menuH = count * _itemH + (groups.length - 1) * _groupGap + _infoH;
+    final menuH = count * _itemH + (groups.length - 1) * _groupGap + (details ? _itemH : _infoH);
     // Пузырь сдвигается ровно настолько, чтобы реакции и меню влезли в экран; не влезает — обрезается снизу.
     final minTop = mq.padding.top + 12 + _barH + _gap;
     final room = size.height - mq.padding.bottom - 12 - menuH - _gap - minTop;
@@ -249,13 +256,22 @@ class _Menu extends StatelessWidget {
                           );
                         }),
                     ],
-                    Container(
-                      height: _infoH,
-                      width: double.infinity,
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      color: p.line.withValues(alpha: .35),
-                      child: Opacity(opacity: stagger(count), child: Text(info, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: p.text2))),
+                    InkWell(
+                      onTap: details ? () => pop('details') : null,
+                      child: Container(
+                        height: details ? _itemH : _infoH,
+                        width: double.infinity,
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        color: p.line.withValues(alpha: .35),
+                        child: Opacity(
+                          opacity: stagger(count),
+                          child: Row(children: [
+                            Expanded(child: Text(info, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: p.text2))),
+                            if (details) Icon24(Ic.next, size: 16, color: p.text2),
+                          ]),
+                        ),
+                      ),
                     ),
                   ]),
                 ),

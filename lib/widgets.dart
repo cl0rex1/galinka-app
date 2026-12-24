@@ -679,3 +679,110 @@ Future<T?> showGlassSheet<T>(BuildContext context, {required WidgetBuilder build
         );
       },
     );
+
+/// Подтверждение опасного действия в шторке: заголовок, что случится, красная кнопка и «Отмена».
+Future<void> confirm(BuildContext context, {required String title, required String text, required String action, required VoidCallback onYes}) async {
+  final p = context.pal;
+  final yes = await showGlassSheet<bool>(context, builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(title, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text)),
+          const SizedBox(height: 8),
+          Text(text, style: TextStyle(fontSize: 15, height: 1.4, color: p.text2)),
+          const SizedBox(height: 22),
+          Press(
+            scale: .97,
+            child: TextButton(
+              onPressed: () => Navigator.of(sheet).pop(true),
+              style: TextButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+                shape: const StadiumBorder(),
+                backgroundColor: danger.withValues(alpha: .14),
+                foregroundColor: danger,
+                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                splashFactory: NoSplash.splashFactory,
+              ),
+              child: Text(action),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Pill('Отмена', onTap: () => Navigator.of(sheet).pop(false)),
+        ]),
+      ),
+    ),
+  );
+  if (yes ?? false) onYes();
+}
+
+/// Выбор в шторке: [items] — значение и подпись; [now] отмечен галочкой, [red] — опасный. null — передумали.
+Future<T?> choose<T>(BuildContext context, String title, List<(T, String)> items, {T? now, T? red}) {
+  final p = context.pal;
+  return showGlassSheet<T>(context, handle: true, scroll: true, builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
+          ),
+          for (final (value, label) in items)
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                highlightColor: p.text.withValues(alpha: .07),
+                onTap: () => Navigator.of(sheet).pop(value),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  child: Row(children: [
+                    Expanded(child: Text(label, style: TextStyle(fontSize: 16, color: value == red ? danger : p.text))),
+                    if (value == now) Icon24(Ic.check, size: 20, color: p.acc, stroke: 2.2),
+                  ]),
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ));
+}
+
+/// Одна строка текста в шторке: название группы, ссылка. null — передумали или ничего не ввели.
+Future<String?> askText(BuildContext context, String title, {String text = '', String hint = '', int max = 70, required String action}) async {
+  final p = context.pal, input = TextEditingController(text: text)..selection = TextSelection(baseOffset: 0, extentOffset: text.length);
+  final got = await showGlassSheet<String>(context, handle: true, scroll: true, builder: (sheet) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
+              const SizedBox(height: 8),
+              // Material — полю нужен предок со стилем, шторка у нас стеклянная.
+              Material(
+                type: MaterialType.transparency,
+                child: TextField(
+                  controller: input,
+                  autofocus: true,
+                  maxLength: max,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (v) => Navigator.of(sheet).pop(v),
+                  style: TextStyle(fontSize: 17, color: p.text),
+                  cursorColor: p.text,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: hint,
+                    hintStyle: TextStyle(color: p.placeholder),
+                    enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: p.line2)),
+                    focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: p.text)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Pill(action, primary: true, onTap: () => Navigator.of(sheet).pop(input.text)),
+            ]),
+          ),
+        ),
+      ));
+  // Поле доживает до конца закрытия шторки.
+  Future<void>.delayed(const Duration(seconds: 1), input.dispose);
+  final v = got?.trim() ?? '';
+  return v.isEmpty ? null : v;
+}

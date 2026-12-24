@@ -2,14 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, LengthLimitingTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
 import 'appearance.dart';
+import 'attach.dart';
 import 'crash.dart';
 import 'guide.dart';
 import 'home.dart';
@@ -30,6 +30,8 @@ const _build = String.fromEnvironment('BUILD');
 
 /// Варианты «кто может»: общие для разделов конфиденциальности.
 const _who = {'all': 'Все', 'contacts': 'Мои контакты', 'nobody': 'Никто'};
+/// То же для сервера: «контактов» он не знает.
+const _whoLive = {'all': 'Все', 'nobody': 'Никто'};
 const _autoload = {'all': 'Всегда', 'wifi': 'Только по Wi-Fi', 'never': 'Никогда'};
 
 /// Настройки: карточка профиля, разделы списком, «Выйти». Каждый раздел — свой экран.
@@ -58,7 +60,7 @@ class SettingsScreen extends StatelessWidget {
           _Card([
             _Nav(Ic.bell, 'Уведомления', value: s.get<bool>('n_private') || s.get<bool>('n_groups') ? 'Вкл.' : 'Выкл.', onTap: () => go(const _NotificationsPage())),
             _Nav(Ic.shield, 'Конфиденциальность', onTap: () => go(const _PrivacyPage())),
-            _Nav(Ic.phone, 'Устройства', value: '1', onTap: () => go(const _DevicesPage())),
+            _Nav(Ic.phone, 'Устройства', onTap: () => go(const _DevicesPage())),
             if (keys != null && keys.state != KeyState.unknown)
               _Nav(Ic.lock, 'Код восстановления',
                   value: keys.state == KeyState.locked ? 'Введите' : keys.saved ? null : 'Сохраните', onTap: () => go(RecoveryPage(keys))),
@@ -67,7 +69,7 @@ class SettingsScreen extends StatelessWidget {
             _Nav(Ic.info, 'О приложении', value: _version, onTap: () => go(const _AboutPage())),
           ]),
           _Card([
-            _Nav(Ic.logout, 'Выйти', red: true, onTap: () => _confirm(
+            _Nav(Ic.logout, 'Выйти', red: true, onTap: () => confirm(
                   context,
                   title: 'Выйти из Galinka?',
                   text: keys?.state == KeyState.ready && !keys!.saved
@@ -722,12 +724,15 @@ class _DataPageState extends State<_DataPage> {
           ),
         ]),
         const _Note('Фото и голосовые из чатов скачаются снова, когда их откроют.'),
-        const _Caption('Автозагрузка'),
-        _Card([
-          _Choice('Фото', 'autoload_photo', _autoload),
-          _Choice('Голосовые', 'autoload_voice', _autoload),
-        ]),
-        const _ServerNote(),
+        // Настоящие вложения пока грузятся, когда их видно: выбирать нечего.
+        if (Live.i == null) ...[
+          const _Caption('Автозагрузка'),
+          _Card([
+            _Choice('Фото', 'autoload_photo', _autoload),
+            _Choice('Голосовые', 'autoload_voice', _autoload),
+          ]),
+          const _ServerNote(),
+        ],
       ]),
     );
   }
@@ -791,30 +796,72 @@ class _Boom extends StatelessWidget {
   Widget build(BuildContext context) => throw StateError('Проверка экрана сбоя');
 }
 
-// ——— Разделы, которые заработают с сервером: значения уже сохраняются на телефоне ———
+// ——— Разделы, общие для всех устройств: после входа их ведёт сервер, без входа значения лежат на телефоне ———
+
+/// Сервер не принял настройку: тумблер уже вернулся назад, остаётся сказать почему.
+class _Refusals extends StatefulWidget {
+  const _Refusals({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Refusals> createState() => _RefusalsState();
+}
+
+class _RefusalsState extends State<_Refusals> {
+  late final _sub = Live.i?.events.where((e) => e['type'] == 'settings').listen((e) => mounted ? showToast(context, e['error'] as String, icon: Ic.info) : null);
+
+  @override
+  void initState() {
+    super.initState();
+    _sub;
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 class _NotificationsPage extends StatelessWidget {
   const _NotificationsPage();
 
   @override
   Widget build(BuildContext context) {
-    final s = Prefs.i;
+    final s = Prefs.i, live = Live.i != null;
     String hm(int m) => '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}';
-    return ListenableBuilder(
+    return _Refusals(child: ListenableBuilder(
       listenable: s,
       builder: (context, _) => _Page(title: 'Уведомления', children: [
-        const _ServerNote(top: true),
-        const _Caption('Личные чаты'),
-        _Card([
-          _Toggle('Уведомления', 'n_private'),
-          if (s.get<bool>('n_private')) _Toggle('Показывать текст', 'n_private_preview', sub: 'Выключено — только «Новое сообщение» и имя'),
-        ]),
-        const _Caption('Группы'),
-        _Card([
-          _Toggle('Уведомления', 'n_groups'),
-          if (s.get<bool>('n_groups')) _Toggle('Показывать текст', 'n_groups_preview'),
-          _Toggle('Упоминания', 'n_mentions', sub: 'Приходят, даже если группа без звука'),
-        ]),
+        if (live) ...[
+          const _Note('Эти настройки общие для всех ваших устройств. Сама эта версия Galinka уведомлений пока не присылает.'),
+          _Card([
+            _Toggle('Личные чаты', 'n_private'),
+            _Toggle('Группы', 'n_groups'),
+          ]),
+          _Card([
+            _Choice('Что видно', 'n_preview', const {'full': 'Имя и текст', 'sender': 'Только имя', 'none': 'Ничего'}),
+            _Choice('Упоминания', 'n_mention_from', const {'all': 'От всех', 'known': 'От знакомых', 'none': 'Выключены'}),
+          ]),
+          const _Note('Упоминания приходят, даже если группа без звука. Знакомые — те, с кем у вас есть личный чат.'),
+        ] else ...[
+          const _ServerNote(top: true),
+          const _Caption('Личные чаты'),
+          _Card([
+            _Toggle('Уведомления', 'n_private'),
+            if (s.get<bool>('n_private')) _Toggle('Показывать текст', 'n_private_preview', sub: 'Выключено — только «Новое сообщение» и имя'),
+          ]),
+          const _Caption('Группы'),
+          _Card([
+            _Toggle('Уведомления', 'n_groups'),
+            if (s.get<bool>('n_groups')) _Toggle('Показывать текст', 'n_groups_preview'),
+            _Toggle('Упоминания', 'n_mentions', sub: 'Приходят, даже если группа без звука'),
+          ]),
+        ],
         const _Caption('Тихие часы'),
         _Card([
           _Toggle('Не беспокоить ночью', 'n_quiet', sub: 'Уведомления приходят без звука и вибрации'),
@@ -823,10 +870,12 @@ class _NotificationsPage extends StatelessWidget {
             _Line('До', value: hm(s.get('n_quiet_to')), onTap: () => _pickTime(context, 'n_quiet_to')),
           ],
         ]),
-        const _Caption('На иконке'),
-        _Card([_Toggle('Число непрочитанных', 'n_badge')]),
+        if (!live) ...[
+          const _Caption('На иконке'),
+          _Card([_Toggle('Число непрочитанных', 'n_badge')]),
+        ],
       ]),
-    );
+    ));
   }
 }
 
@@ -881,7 +930,18 @@ class _PrivacyPage extends StatelessWidget {
   const _PrivacyPage();
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => Live.i != null
+      ? _Refusals(child: _Page(title: 'Конфиденциальность', children: [
+          const _Caption('Кто видит'),
+          _Card([_Choice('Время в сети', 'p_last_seen', _whoLive)]),
+          const _Note('Скроете своё — перестанете видеть и чужое: у всех будет «был(а) недавно».'),
+          const _Caption('Кто может'),
+          _Card([_Choice('Добавлять в группы', 'p_groups', _whoLive)]),
+          const _Note('«Никто» — в группу вас смогут только пригласить ссылкой.'),
+          const _Caption('Вход'),
+          _Card([_Nav(Ic.lock, 'Сменить пароль', onTap: () => Navigator.of(context).push(slideRoute(const _PasswordPage())))]),
+        ]))
+      : ListenableBuilder(
         listenable: Prefs.i,
         builder: (context, _) => _Page(title: 'Конфиденциальность', children: [
           const _ServerNote(top: true),
@@ -930,8 +990,133 @@ class _BlockedPage extends StatelessWidget {
   }
 }
 
-class _DevicesPage extends StatelessWidget {
+/// Смена пароля. Остальные устройства после неё входят заново.
+class _PasswordPage extends StatefulWidget {
+  const _PasswordPage();
+
+  @override
+  State<_PasswordPage> createState() => _PasswordPageState();
+}
+
+class _PasswordPageState extends State<_PasswordPage> {
+  final _now = TextEditingController(), _next = TextEditingController();
+  String? _error;
+  bool _busy = false, _seen = false;
+
+  @override
+  void dispose() {
+    _now.dispose();
+    _next.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    // Правила те же, что при регистрации.
+    if (_next.text.length < 10) return setState(() => _error = 'Новый пароль короче 10 знаков');
+    if (_next.text == _now.text) return setState(() => _error = 'Новый пароль совпадает с текущим');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await Live.i!.changePassword(_now.text, _next.text);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      showToast(context, 'Пароль изменён', icon: Ic.check);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    Widget field(String label, TextEditingController c, String hint) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: TextStyle(fontSize: 13, color: p.text2)),
+            TextField(
+              controller: c,
+              enabled: !_busy,
+              obscureText: !_seen,
+              autocorrect: false,
+              enableSuggestions: false,
+              autofillHints: [hint],
+              inputFormatters: [LengthLimitingTextInputFormatter(128)],
+              textInputAction: c == _now ? TextInputAction.next : TextInputAction.done,
+              onSubmitted: c == _now ? null : (_) => _save(),
+              style: TextStyle(fontSize: 16, color: p.text),
+              cursorColor: p.text,
+              decoration: const InputDecoration(isDense: true, border: InputBorder.none, contentPadding: EdgeInsets.only(top: 6, bottom: 2)),
+            ),
+          ]),
+        );
+    return _Page(title: 'Сменить пароль', children: [
+      AutofillGroup(
+        child: _Card([
+          field('Текущий пароль', _now, AutofillHints.password),
+          field('Новый пароль', _next, AutofillHints.newPassword),
+        ]),
+      ),
+      if (_error case final e?)
+        Padding(padding: const EdgeInsets.fromLTRB(32, 8, 32, 0), child: Text(e, style: const TextStyle(fontSize: 13, height: 1.35, color: danger)))
+      else
+        const _Note('Не короче 10 знаков. На остальных устройствах нужно будет войти заново.'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+        child: Column(children: [
+          Pill(_busy ? 'Меняем…' : 'Сменить пароль', primary: true, onTap: _save),
+          const SizedBox(height: 4),
+          QuietButton(_seen ? 'Скрыть пароли' : 'Показать пароли', onTap: () => setState(() => _seen = !_seen)),
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// Где выполнен вход. Чужой или забытый сеанс завершается отсюда.
+class _DevicesPage extends StatefulWidget {
   const _DevicesPage();
+
+  @override
+  State<_DevicesPage> createState() => _DevicesPageState();
+}
+
+class _DevicesPageState extends State<_DevicesPage> {
+  /// null — ещё не пришли; у «Без входа» так и остаётся.
+  List<Json>? _all;
+  String? _failed;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (_failed != null) setState(() => _failed = null);
+    try {
+      final all = await Live.i?.sessions();
+      if (mounted) setState(() => _all = all);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _failed = e.message);
+    }
+  }
+
+  Future<void> _end(String? id) async {
+    try {
+      await Live.i!.endSession(id);
+      if (mounted) showToast(context, id == null ? 'Остальные сеансы завершены' : 'Сеанс завершён', icon: Ic.check);
+    } on ApiError catch (e) {
+      if (mounted) showToast(context, e.message, icon: Ic.info);
+    }
+    await _load();
+  }
 
   static String get _device => kIsWeb
       ? 'Браузер'
@@ -945,29 +1130,53 @@ class _DevicesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
+    final p = context.pal, others = [for (final s in _all ?? const <Json>[]) if (s['current'] != true) s];
+    // Веб знает о своём устройстве только то, что браузер сказал серверу.
+    final here = !kIsWeb ? null : switch (_all?.where((s) => s['current'] == true).firstOrNull) { final s? => deviceOf(s['user_agent'] as String? ?? ''), _ => null };
     final os = kIsWeb ? 'Galinka для веба' : '${Platform.operatingSystem == 'ios' ? 'iOS' : Platform.operatingSystem} ${Platform.operatingSystemVersion.split(' ').firstWhere((w) => w.contains(RegExp(r'\d')), orElse: () => '')}';
-    return _Page(title: 'Устройства', children: [
-      const _Caption('Это устройство'),
-      _Card([
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+    Widget row(String icon, String name, String about, {VoidCallback? onEnd}) => Padding(
+          padding: EdgeInsets.fromLTRB(14, 12, onEnd == null ? 16 : 4, 12),
           child: Row(children: [
-            _Badge(Ic.phone),
+            _Badge(icon),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('$_device · Galinka $_version', style: TextStyle(fontSize: 16, color: p.text)),
+                Text(name, style: TextStyle(fontSize: 16, color: p.text)),
                 const SizedBox(height: 2),
-                Text('${os.trim()} · в сети', style: TextStyle(fontSize: 14, color: p.text2)),
+                Text(about, style: TextStyle(fontSize: 14, color: p.text2)),
               ]),
             ),
+            if (onEnd != null) TapIcon(tooltip: 'Завершить сеанс: $name', onPressed: onEnd, icon: Icon24(Ic.close, size: 20, color: p.text2)),
           ]),
-        ),
-      ]),
-      const _Note('Здесь появятся другие телефоны и компьютеры, на которых вы войдёте в Galinka. Любой из них можно будет отключить.'),
+        );
+    return _Page(title: 'Устройства', children: [
+      const _Caption('Это устройство'),
+      _Card([row(kIsWeb || defaultTargetPlatform.isDesktop ? Ic.screen : Ic.phone, '${here?.name ?? _device} · Galinka $_version', '${here?.about ?? os.trim()} · в сети')]),
+      if (_failed case final e?) ...[
+        _Note(e),
+        Center(child: QuietButton('Попробовать ещё раз', onTap: _load)),
+      ] else if (others.isNotEmpty) ...[
+        const _Caption('Другие устройства'),
+        _Card([
+          for (final s in others)
+            if (deviceOf(s['user_agent'] as String? ?? '') case final d)
+              row(d.phone ? Ic.phone : Ic.screen, d.name, '${d.about} · ${whenText(DateTime.parse(s['last_seen_at'] as String))}',
+                  onEnd: () => confirm(context,
+                      title: 'Завершить сеанс?', text: '${d.name}: чтобы вернуться в Galinka, там нужно будет войти заново.', action: 'Завершить', onYes: () => _end(s['id'] as String))),
+        ]),
+        _Card([
+          _Nav(Ic.logout, 'Завершить все остальные', red: true, onTap: () => confirm(context,
+              title: 'Завершить все остальные сеансы?', text: 'Вы останетесь в Galinka только на этом устройстве.', action: 'Завершить', onYes: () => _end(null))),
+        ]),
+        const _Note('Видите незнакомое устройство? Завершите его сеанс и смените пароль в разделе «Конфиденциальность».'),
+      ] else if (_all != null || Live.i == null)
+        const _Note('Здесь появятся другие телефоны и компьютеры, на которых вы войдёте в Galinka. Любой из них можно будет отключить.'),
     ]);
   }
+}
+
+extension on TargetPlatform {
+  bool get isDesktop => this == TargetPlatform.macOS || this == TargetPlatform.windows || this == TargetPlatform.linux;
 }
 
 /// Код восстановления: показать и отметить сохранённым, а на новом устройстве — ввести.
@@ -1154,27 +1363,12 @@ class _AccountPageState extends State<_AccountPage> {
   /// Сменить или убрать свою аватарку.
   Future<void> _photo() async {
     final live = _live!;
-    String? pick = 'new';
-    if (live.me['avatar'] != null) {
-      pick = await showGlassSheet<String>(context, handle: true, builder: (sheet) => SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Pill('Выбрать другое фото', primary: true, onTap: () => Navigator.of(sheet).pop('new')),
-                const SizedBox(height: 8),
-                Pill('Убрать фото', onTap: () => Navigator.of(sheet).pop('drop')),
-              ]),
-            ),
-          ));
-    }
-    if (pick == null) return;
-    final f = pick == 'new' ? await FilePicker.pickFile(type: FileType.image) : null;
-    if (!mounted || pick == 'new' && f == null) return;
+    final pick = await pickAvatar(context, has: live.me['avatar'] != null);
+    if (pick == null || !mounted) return;
     setState(() => _photoBusy = true);
     String? failed;
     try {
-      final photo = f == null ? null : await squareAvatar(await f.readAsBytes());
-      await live.setAvatar(photo);
+      await live.setAvatar(await pick());
     } on ApiError catch (e) {
       failed = e.message;
     } catch (_) {
@@ -1270,7 +1464,7 @@ class _AccountPageState extends State<_AccountPage> {
       if (_live == null) const _ServerNote(),
       // Удалять аккаунт сервер пока не умеет — кнопка появится вместе с этим.
       if (_live == null) _Card([
-        _Nav(Ic.trash, 'Удалить аккаунт', red: true, onTap: () => _confirm(
+        _Nav(Ic.trash, 'Удалить аккаунт', red: true, onTap: () => confirm(
               context,
               title: 'Удалить аккаунт?',
               text: 'Профиль, чаты и настройки на этом телефоне будут удалены. Отменить это нельзя.',
@@ -1491,28 +1685,7 @@ class _Choice<T extends Object> extends StatelessWidget {
   Widget _build(BuildContext context) {
     final s = Prefs.i, now = s.get<T>(pref);
     return _Line(label, value: options[now] ?? '', onTap: () async {
-      final p = context.pal;
-      final picked = await showGlassSheet<T>(context, handle: true, builder: (sheet) => SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(label, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.text)),
-            ),
-            for (final MapEntry(:key, :value) in options.entries)
-              _Tap(
-                onTap: () => Navigator.of(sheet).pop(key),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                  child: Row(children: [
-                    Expanded(child: Text(value, style: TextStyle(fontSize: 16, color: p.text))),
-                    if (key == now) Icon24(Ic.check, size: 20, color: p.acc, stroke: 2.2),
-                  ]),
-                ),
-              ),
-            const SizedBox(height: 8),
-          ]),
-        ),
-      );
+      final picked = await choose<T>(context, label, [for (final MapEntry(:key, :value) in options.entries) (key, value)], now: now);
       if (picked != null && picked != now) s.set(pref, picked);
     });
   }
@@ -1568,39 +1741,4 @@ class _ServerNote extends StatelessWidget {
       ]),
     );
   }
-}
-
-/// Подтверждение опасного действия в шторке: заголовок, что случится, красная кнопка и «Отмена».
-Future<void> _confirm(BuildContext context, {required String title, required String text, required String action, required VoidCallback onYes}) async {
-  final p = context.pal;
-  final yes = await showGlassSheet<bool>(context, builder: (sheet) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.text)),
-          const SizedBox(height: 8),
-          Text(text, style: TextStyle(fontSize: 15, height: 1.4, color: p.text2)),
-          const SizedBox(height: 22),
-          Press(
-            scale: .97,
-            child: TextButton(
-              onPressed: () => Navigator.of(sheet).pop(true),
-              style: TextButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-                shape: const StadiumBorder(),
-                backgroundColor: danger.withValues(alpha: .14),
-                foregroundColor: danger,
-                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                splashFactory: NoSplash.splashFactory,
-              ),
-              child: Text(action),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Pill('Отмена', onTap: () => Navigator.of(sheet).pop(false)),
-        ]),
-      ),
-    ),
-  );
-  if (yes ?? false) onYes();
 }
